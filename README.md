@@ -67,6 +67,8 @@ Escaneá el código QR con Expo Go (Android) o con la cámara (iPhone). También
 
 ## Cómo generar el APK (sin código nativo)
 
+**Último APK:** [descargar build preview](https://expo.dev/accounts/fabiobenavides/projects/my-car-maintenance/builds/9a26e7ca-82a6-43c2-8622-af901ec9a0ca)
+
 El perfil `preview` de EAS produce un APK que podés instalar en el teléfono.
 
 ```bash
