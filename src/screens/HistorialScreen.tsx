@@ -5,7 +5,7 @@ import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { PhotoViewer } from '../components/PhotoViewer';
-import { Badge, Card, PrimaryButton, SecondaryButton } from '../components/ui';
+import { Badge, Card, ErrorText, PrimaryButton, SecondaryButton } from '../components/ui';
 import { useApp } from '../context/AppContext';
 import { FACO_HONDA_PLAN, getPlan } from '../data/faco-honda';
 import { confirm } from '../lib/confirm';
@@ -24,6 +24,7 @@ export default function HistorialScreen({ navigation }: Props) {
   const { vehicle, history, repairs, deleteService, deleteRepair } = useApp();
   const plan = (vehicle && getPlan(vehicle.brand, vehicle.dealerId)) || FACO_HONDA_PLAN;
   const [viewerUri, setViewerUri] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | undefined>();
   const timeline = buildTimeline(history, repairs);
   const total = totalSpent(history, repairs);
 
@@ -33,10 +34,15 @@ export default function HistorialScreen({ navigation }: Props) {
       confirmText: 'Eliminar',
     });
     if (!accepted) return;
-    if (entry.kind === 'repair') {
-      await deleteRepair(entry.record.id);
-    } else {
-      await deleteService(entry.record.id);
+    setDeleteError(undefined);
+    try {
+      if (entry.kind === 'repair') {
+        await deleteRepair(entry.record.id);
+      } else {
+        await deleteService(entry.record.id);
+      }
+    } catch {
+      setDeleteError('No pudimos eliminar el registro. Intentá de nuevo.');
     }
   }
 
@@ -70,6 +76,8 @@ export default function HistorialScreen({ navigation }: Props) {
           <View style={styles.gap} />
           <SecondaryButton label="Registrar arreglo" onPress={() => navigation.navigate('RegistrarArreglo')} />
         </View>
+
+        <ErrorText message={deleteError} />
 
         {timeline.length > 0 ? (
           <Text style={styles.total}>
@@ -141,9 +149,19 @@ export default function HistorialScreen({ navigation }: Props) {
                     ) : null}
                     {renderPhotos(record.id, record.photoUris ?? [], 'servicio')}
                   </View>
-                  <Pressable onPress={() => void confirmDelete(entry, label)} hitSlop={8}>
-                    <Text style={styles.delete}>Eliminar</Text>
-                  </Pressable>
+                  <View style={styles.recordActions}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Editar revisión ${record.serviceCode} a los ${formatKm(record.km)}`}
+                      onPress={() => navigation.navigate('RegistrarServicio', { serviceId: record.id })}
+                      hitSlop={6}
+                    >
+                      <Text style={styles.delete}>Editar</Text>
+                    </Pressable>
+                    <Pressable onPress={() => void confirmDelete(entry, label)} hitSlop={6}>
+                      <Text style={styles.delete}>Eliminar</Text>
+                    </Pressable>
+                  </View>
                 </View>
               </Card>
             );
@@ -187,5 +205,6 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     backgroundColor: colors.line,
   },
+  recordActions: { gap: spacing.md, alignItems: 'flex-end' },
   delete: { color: colors.primary, fontWeight: '700' },
 });

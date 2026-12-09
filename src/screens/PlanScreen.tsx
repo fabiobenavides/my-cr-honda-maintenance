@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { CompositeScreenProps } from '@react-navigation/native';
@@ -28,6 +29,7 @@ type Props = CompositeScreenProps<
 
 export default function PlanScreen({ navigation }: Props) {
   const { vehicle, history, updateService } = useApp();
+  const [pendingError, setPendingError] = useState<string>();
   if (!vehicle) return null;
 
   const plan = getPlan(vehicle.brand, vehicle.dealerId);
@@ -43,11 +45,15 @@ export default function PlanScreen({ navigation }: Props) {
   const pendingTasks = plan ? pendingTasksFromHistory(history, plan, vehicle) : [];
 
   async function markPendingDone(recordId: string, taskId: string) {
-    const record = history.find((item) => item.id === recordId);
-    if (!record || !plan) return;
-    const currentDone = new Set(record.completedTaskIds ?? []);
-    currentDone.add(taskId);
-    await updateService(recordId, { completedTaskIds: [...currentDone] });
+    if (!plan) return;
+    setPendingError(undefined);
+    try {
+      await updateService(recordId, (record) => ({
+        completedTaskIds: [...new Set([...(record.completedTaskIds ?? []), taskId])],
+      }));
+    } catch {
+      setPendingError('No pudimos guardar la tarea. Intentá de nuevo.');
+    }
   }
 
   return (
@@ -98,6 +104,7 @@ export default function PlanScreen({ navigation }: Props) {
             <Text style={styles.sectionHint}>
               Puntos que no se hicieron en una revisión anterior. Marcálos cuando los completes.
             </Text>
+            {pendingError ? <Text accessibilityRole="alert" style={styles.sectionHint}>{pendingError}</Text> : null}
             {pendingTasks.map((item) => (
               <Card key={`${item.recordId}-${item.task.id}`} style={styles.card}>
                 <View style={styles.pendingRow}>

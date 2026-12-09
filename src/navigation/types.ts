@@ -8,6 +8,7 @@ export type RootStackParamList = {
     estimatedDate?: string | null;
   };
   RegistrarServicio: {
+    serviceId?: string;
     prefillKm?: number;
     prefillCode?: string;
     includesRadiator?: boolean;

@@ -88,7 +88,9 @@ function RootNavigator() {
             <Stack.Screen
               name="RegistrarServicio"
               component={RegistrarServicioScreen}
-              options={{ title: 'Registrar servicio' }}
+              options={({ route }) => ({
+                title: route.params?.serviceId ? 'Editar revisión' : 'Registrar servicio',
+              })}
             />
             <Stack.Screen
               name="RegistrarArreglo"
