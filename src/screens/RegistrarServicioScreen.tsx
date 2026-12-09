@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Image,
   KeyboardAvoidingView,
@@ -11,9 +11,10 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { usePreventRemove } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as ImagePicker from 'expo-image-picker';
-import { ErrorText, FieldLabel, PrimaryButton } from '../components/ui';
+import { ErrorText, FieldLabel, PrimaryButton, SecondaryButton } from '../components/ui';
 import { useApp } from '../context/AppContext';
 import { FACO_HONDA_PLAN, getPlan, groupTasksByArea, tasksForService } from '../data/faco-honda';
 import { confirm } from '../lib/confirm';
@@ -21,37 +22,70 @@ import { isoToDisplay, parseFlexibleDate, toIsoDate } from '../lib/format';
 import {
   MAX_SERVICE_PHOTOS,
   deleteServicePhoto,
-  optionalPhotoUris,
   persistServicePhoto,
 } from '../lib/photos';
 import { serviceAtKm } from '../lib/schedule';
+import { saveServiceWithDraftPhotos, type ServicePhotoDraft } from '../lib/service-photo-draft';
 import type { RootStackParamList } from '../navigation/types';
 import { colors, radius, spacing } from '../theme';
 import type { ServiceRecord } from '../types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'RegistrarServicio'>;
 
-export default function RegistrarServicioScreen({ navigation, route }: Props) {
-  const { vehicle, addService, saveVehicleData } = useApp();
+export default function RegistrarServicioScreen(props: Props) {
+  const { history } = useApp();
+  const serviceId = props.route.params?.serviceId;
+  const existing = serviceId ? history.find((record) => record.id === serviceId) : undefined;
+  if (serviceId && !existing) {
+    return (
+      <View style={styles.content}>
+        <ErrorText message="Esta revisión ya no está en el historial." />
+        <SecondaryButton label="Volver" onPress={() => props.navigation.goBack()} />
+      </View>
+    );
+  }
+  return <ServiceForm key={serviceId ?? 'new'} {...props} existing={existing} />;
+}
+
+function ServiceForm({ navigation, route, existing }: Props & { existing?: ServiceRecord }) {
+  const { vehicle, addService, updateService, saveVehicleData } = useApp();
+  const editing = existing != null;
   const prefillKm = route.params?.prefillKm;
   const prefillCode = route.params?.prefillCode;
   const prefillRadiator = route.params?.includesRadiator;
+  const plan = (vehicle && getPlan(vehicle.brand, vehicle.dealerId)) || FACO_HONDA_PLAN;
 
-  const [date, setDate] = useState(isoToDisplay(toIsoDate(new Date())));
-  const [km, setKm] = useState(prefillKm != null ? String(prefillKm) : vehicle ? String(vehicle.currentKm) : '');
-  const [workshop, setWorkshop] = useState('FACO');
-  const [cost, setCost] = useState('');
-  const [photoUris, setPhotoUris] = useState<string[]>([]);
+  const [date, setDate] = useState(isoToDisplay(existing?.date ?? toIsoDate(new Date())));
+  const [km, setKm] = useState(String(existing?.km ?? prefillKm ?? vehicle?.currentKm ?? ''));
+  const [workshop, setWorkshop] = useState(existing?.workshop ?? 'FACO');
+  const [cost, setCost] = useState(existing ? String(existing.cost) : '');
+  const [photos, setPhotos] = useState<ServicePhotoDraft[]>(() =>
+    (existing?.photoUris ?? []).map((uri) => ({ kind: 'saved', uri })),
+  );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
-  /** null = todas seleccionadas (default / al cambiar km). */
-  const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string> | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [leaveAfterSave, setLeaveAfterSave] = useState(false);
+  const busy = useRef(false);
+  const [checklistEdited, setChecklistEdited] = useState(false);
+  // Older records with no checklist represent all tasks for the original review.
+  const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string> | null>(() =>
+    existing
+      ? new Set(existing.completedTaskIds ?? tasksForService(plan, existing.serviceCode, existing.km, vehicle).map((task) => task.id))
+      : null,
+  );
+  const locked = saving || picking || saved;
 
-  const plan = (vehicle && getPlan(vehicle.brand, vehicle.dealerId)) || FACO_HONDA_PLAN;
+  usePreventRemove(saving, () => {});
+  useEffect(() => {
+    if (leaveAfterSave && !saving && navigation.isFocused()) navigation.goBack();
+  }, [leaveAfterSave, saving, navigation]);
+
   const parsedKmForTasks = Number(String(km).replace(/,/g, ''));
   const serviceKm = Number.isFinite(parsedKmForTasks) && parsedKmForTasks > 0 ? Math.round(parsedKmForTasks) : 0;
   const inferred = serviceKm > 0 ? serviceAtKm(serviceKm, plan) : null;
-  const serviceCode = prefillCode ?? inferred?.code ?? 'A';
+  const serviceCode = existing?.serviceCode ?? prefillCode ?? inferred?.code ?? 'A';
   const includesRadiator = prefillRadiator ?? inferred?.includesRadiator ?? false;
   const tasks = useMemo(
     () => (serviceKm > 0 ? tasksForService(plan, serviceCode, serviceKm, vehicle) : []),
@@ -68,17 +102,20 @@ export default function RegistrarServicioScreen({ navigation, route }: Props) {
   }, [selectedTaskIds, allTaskIds]);
 
   const grouped = useMemo(() => groupTasksByArea(tasks), [tasks]);
-  const remainingPhotos = MAX_SERVICE_PHOTOS - photoUris.length;
+  const remainingPhotos = Math.max(0, MAX_SERVICE_PHOTOS - photos.length);
 
   function toggleTask(taskId: string) {
-    const next = new Set(effectiveSelected);
+    const next = new Set(selectedTaskIds ?? allTaskIds);
     if (next.has(taskId)) next.delete(taskId);
     else next.add(taskId);
     setSelectedTaskIds(next);
+    setChecklistEdited(true);
   }
 
   async function addPhotos(source: 'library' | 'camera') {
-    if (remainingPhotos <= 0) return;
+    if (remainingPhotos <= 0 || busy.current || saved) return;
+    busy.current = true;
+    setPicking(true);
     setErrors((current) => {
       const next = { ...current };
       delete next.photos;
@@ -101,8 +138,8 @@ export default function RegistrarServicioScreen({ navigation, route }: Props) {
           quality: 0.8,
         });
         if (result.canceled || !result.assets?.[0]) return;
-        const uri = await persistServicePhoto(result.assets[0].uri, result.assets[0].mimeType);
-        setPhotoUris((current) => [...current, uri].slice(0, MAX_SERVICE_PHOTOS));
+        const { uri, mimeType } = result.assets[0];
+        setPhotos((current) => [...current, { kind: 'picked' as const, uri, mimeType }].slice(0, MAX_SERVICE_PHOTOS));
         return;
       }
 
@@ -121,71 +158,98 @@ export default function RegistrarServicioScreen({ navigation, route }: Props) {
         selectionLimit: remainingPhotos,
       });
       if (result.canceled || !result.assets?.length) return;
-      const persisted: string[] = [];
-      for (const asset of result.assets.slice(0, remainingPhotos)) {
-        persisted.push(await persistServicePhoto(asset.uri, asset.mimeType));
-      }
-      setPhotoUris((current) => [...current, ...persisted].slice(0, MAX_SERVICE_PHOTOS));
+      const picked = result.assets.map(({ uri, mimeType }) => ({ kind: 'picked' as const, uri, mimeType }));
+      setPhotos((current) => [...current, ...picked].slice(0, MAX_SERVICE_PHOTOS));
     } catch {
       setErrors((current) => ({
         ...current,
         photos: 'No pudimos agregar la foto. Intentá de nuevo.',
       }));
+    } finally {
+      busy.current = false;
+      setPicking(false);
     }
   }
 
-  async function removePhoto(uri: string) {
+  async function removePhoto(photo: ServicePhotoDraft) {
     const ok = await confirm('Quitar foto', '¿Querés quitar esta foto del servicio?', {
       cancelText: 'Cancelar',
       confirmText: 'Quitar',
       destructive: true,
     });
     if (!ok) return;
-    await deleteServicePhoto(uri);
-    setPhotoUris((current) => current.filter((item) => item !== uri));
+    setPhotos((current) => current.filter((item) => item !== photo));
   }
 
   async function onSubmit() {
+    if (busy.current || saved) return;
     const nextErrors: Record<string, string> = {};
     const isoDate = parseFlexibleDate(date);
     if (!isoDate) nextErrors.date = 'Usá el formato DD/MM/AAAA.';
     const parsedKm = Number(String(km).replace(/,/g, ''));
-    if (!Number.isFinite(parsedKm) || parsedKm < 0) nextErrors.km = 'Ingresá el kilometraje del servicio.';
-    if (!workshop.trim()) nextErrors.workshop = 'Indicá el taller.';
+    if (km.trim() === '' || !Number.isFinite(parsedKm) || parsedKm < 0) {
+      nextErrors.km = 'Ingresá el kilometraje del servicio.';
+    }
+    if (!workshop.trim() && (!existing || workshop !== existing.workshop)) {
+      nextErrors.workshop = 'Indicá el taller.';
+    }
     const parsedCost = Number(String(cost).replace(/,/g, ''));
     if (cost.trim() === '' || !Number.isFinite(parsedCost) || parsedCost < 0) {
       nextErrors.cost = 'Ingresá el costo en colones (0 si no lo tenés).';
     }
-    if (tasks.length > 0 && effectiveSelected.size === 0) {
+    if (tasks.length > 0 && effectiveSelected.size === 0 && (!editing || checklistEdited)) {
       nextErrors.tasks = 'Seleccioná al menos un punto realizado.';
     }
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
-    const record: ServiceRecord = {
-      id: `${Date.now()}`,
-      date: isoDate!,
-      km: Math.round(parsedKm),
-      workshop: workshop.trim(),
-      cost: parsedCost,
-      serviceCode,
-      includesRadiator,
-      completedTaskIds: [...effectiveSelected],
-      photoUris: optionalPhotoUris(photoUris, MAX_SERVICE_PHOTOS),
-    };
+    const correctedKm = Math.round(parsedKm);
+    const completedTaskIds = existing
+      ? !checklistEdited && correctedKm === existing.km
+        ? existing.completedTaskIds
+        : [...(selectedTaskIds ?? [])]
+      : [...effectiveSelected];
 
+    busy.current = true;
     setSaving(true);
     try {
-      await addService(record);
-      if (vehicle && record.km > vehicle.currentKm) {
-        await saveVehicleData({
-          ...vehicle,
-          currentKm: record.km,
-          updatedAt: new Date().toISOString(),
-        });
+      await saveServiceWithDraftPhotos(photos, persistServicePhoto, deleteServicePhoto, async (photoUris) => {
+        const fields = {
+          date: isoDate!,
+          km: correctedKm,
+          workshop: workshop.trim(),
+          cost: parsedCost,
+          serviceCode,
+          includesRadiator: existing ? existing.includesRadiator : includesRadiator,
+          completedTaskIds,
+          photoUris,
+        };
+        if (existing) {
+          await updateService(existing.id, fields);
+        } else {
+          await addService({ ...fields, id: `${Date.now()}` });
+        }
+      });
+      setSaved(true);
+
+      // Editing a past reading does not change the vehicle's current odometer.
+      if (!editing && vehicle && correctedKm > vehicle.currentKm) {
+        try {
+          await saveVehicleData({
+            ...vehicle,
+            currentKm: correctedKm,
+            updatedAt: new Date().toISOString(),
+          });
+        } catch {
+          setErrors({ save: 'La revisión se guardó, pero no pudimos actualizar el kilometraje actual del carro.' });
+          return;
+        }
       }
-      navigation.goBack();
+      setLeaveAfterSave(true);
+    } catch {
+      setErrors({ save: 'No pudimos guardar la revisión. Intentá de nuevo.' });
     } finally {
+      busy.current = false;
       setSaving(false);
     }
   }
@@ -194,12 +258,15 @@ export default function RegistrarServicioScreen({ navigation, route }: Props) {
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.lead}>
-          Anotá la revisión hecha. Si el kilometraje es mayor al actual del carro, lo actualizamos.
+          {editing
+            ? 'Corregí esta revisión guardada. El kilometraje actual del carro se mantiene.'
+            : 'Anotá la revisión hecha. Si el kilometraje es mayor al actual del carro, lo actualizamos.'}
         </Text>
 
         <FieldLabel>Fecha</FieldLabel>
         <TextInput
           value={date}
+          editable={!locked}
           onChangeText={setDate}
           placeholder="DD/MM/AAAA"
           placeholderTextColor={colors.muted}
@@ -211,9 +278,10 @@ export default function RegistrarServicioScreen({ navigation, route }: Props) {
         <FieldLabel>Kilometraje</FieldLabel>
         <TextInput
           value={km}
+          editable={!locked}
           onChangeText={(value) => {
             setKm(value);
-            setSelectedTaskIds(null);
+            if (!editing) setSelectedTaskIds(null);
           }}
           placeholder="Kilómetros al momento del servicio"
           placeholderTextColor={colors.muted}
@@ -225,6 +293,7 @@ export default function RegistrarServicioScreen({ navigation, route }: Props) {
         <FieldLabel>Taller</FieldLabel>
         <TextInput
           value={workshop}
+          editable={!locked}
           onChangeText={setWorkshop}
           placeholder="FACO u otro taller"
           placeholderTextColor={colors.muted}
@@ -235,6 +304,7 @@ export default function RegistrarServicioScreen({ navigation, route }: Props) {
         <FieldLabel>Costo (₡)</FieldLabel>
         <TextInput
           value={cost}
+          editable={!locked}
           onChangeText={setCost}
           placeholder="Por ejemplo, 45000"
           placeholderTextColor={colors.muted}
@@ -247,17 +317,18 @@ export default function RegistrarServicioScreen({ navigation, route }: Props) {
         <Text style={styles.hint}>
           Opcional. Hasta {MAX_SERVICE_PHOTOS} fotos: la factura, un escaneo o el resultado de una prueba.
         </Text>
-        {photoUris.length > 0 ? (
+        {photos.length > 0 ? (
           <View style={styles.photoRow}>
-            {photoUris.map((uri, index) => (
-              <View key={`${uri}-${index}`} style={styles.thumbWrap}>
+            {photos.map((photo, index) => (
+              <View key={`${photo.uri}-${index}`} style={styles.thumbWrap}>
                 <Image
-                  source={{ uri }}
+                  source={{ uri: photo.uri }}
                   style={styles.thumb}
                   accessibilityLabel={`Foto ${index + 1} del servicio`}
                 />
                 <Pressable
-                  onPress={() => void removePhoto(uri)}
+                  onPress={() => void removePhoto(photo)}
+                  disabled={locked}
                   style={styles.removeThumb}
                   accessibilityLabel="Quitar foto"
                   hitSlop={6}
@@ -272,6 +343,7 @@ export default function RegistrarServicioScreen({ navigation, route }: Props) {
           <View style={styles.photoActions}>
             <Pressable
               onPress={() => void addPhotos('library')}
+              disabled={locked}
               style={({ pressed }) => [styles.photoBtn, pressed && styles.photoBtnPressed]}
               accessibilityLabel="Agregar foto desde la galería"
             >
@@ -280,6 +352,7 @@ export default function RegistrarServicioScreen({ navigation, route }: Props) {
             </Pressable>
             <Pressable
               onPress={() => void addPhotos('camera')}
+              disabled={locked}
               style={({ pressed }) => [styles.photoBtn, pressed && styles.photoBtnPressed]}
               accessibilityLabel="Tomar foto con la cámara"
             >
@@ -298,7 +371,9 @@ export default function RegistrarServicioScreen({ navigation, route }: Props) {
               Puntos realizados · Revisión {serviceCode}
             </Text>
             <Text style={styles.checklistHint}>
-              Todos vienen marcados. Desmarcá lo que el taller no hizo; eso seguirá como pendiente.
+              {editing
+                ? 'Marcá solo lo que se hizo en esta revisión. Lo demás queda pendiente.'
+                : 'Todos vienen marcados. Desmarcá lo que el taller no hizo; eso seguirá como pendiente.'}
             </Text>
             {grouped.map((group) => (
               <View key={group.area} style={styles.group}>
@@ -309,8 +384,11 @@ export default function RegistrarServicioScreen({ navigation, route }: Props) {
                     <Pressable
                       key={task.id}
                       onPress={() => toggleTask(task.id)}
+                      disabled={locked}
                       style={({ pressed }) => [styles.taskRow, pressed && styles.taskPressed]}
                       accessibilityRole="checkbox"
+                      accessibilityLabel={task.name}
+                      aria-checked={checked}
                       accessibilityState={{ checked }}
                     >
                       <Ionicons
@@ -329,7 +407,20 @@ export default function RegistrarServicioScreen({ navigation, route }: Props) {
         ) : null}
 
         <View style={styles.footer}>
-          <PrimaryButton label="Guardar en el historial" onPress={onSubmit} loading={saving} />
+          <ErrorText message={errors.save} />
+          {saved && errors.save ? (
+            <SecondaryButton label="Volver al historial" onPress={() => navigation.goBack()} />
+          ) : (
+            <PrimaryButton
+              label={editing ? 'Guardar cambios' : 'Guardar en el historial'}
+              onPress={onSubmit}
+              loading={saving}
+              disabled={picking || saved}
+            />
+          )}
+          {editing && !locked ? (
+            <SecondaryButton label="Cancelar" onPress={() => navigation.goBack()} />
+          ) : null}
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -408,5 +499,5 @@ const styles = StyleSheet.create({
   taskPressed: { opacity: 0.7 },
   taskName: { flex: 1, fontSize: 15, color: colors.ink, lineHeight: 22 },
   taskNameOff: { color: colors.muted },
-  footer: { marginTop: spacing.lg },
+  footer: { marginTop: spacing.lg, gap: spacing.sm },
 });

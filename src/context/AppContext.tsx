@@ -2,8 +2,9 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { getPlan } from '../data/faco-honda';
 import { scheduleNextServiceReminder } from '../lib/notifications';
 import { applyTimeLimits, timeReminders, upcomingServices } from '../lib/schedule';
-import { deleteRemovedPhotos } from '../lib/photos';
+import { deleteRemovedPhotos, deleteServicePhoto } from '../lib/photos';
 import { sortRepairs } from '../lib/repairs';
+import { createServiceHistoryWriter, type ServiceUpdate } from '../lib/service-history';
 import { loadHistory, loadRepairs, loadVehicle, saveHistory, saveRepairs, saveVehicle } from '../lib/storage';
 import type { RepairRecord, ServiceRecord, Vehicle } from '../types';
 
@@ -15,7 +16,7 @@ type AppContextValue = {
   repairs: RepairRecord[];
   saveVehicleData: (vehicle: Vehicle) => Promise<void>;
   addService: (record: ServiceRecord) => Promise<void>;
-  updateService: (id: string, patch: Partial<ServiceRecord>) => Promise<void>;
+  updateService: (id: string, update: ServiceUpdate) => Promise<void>;
   deleteService: (id: string) => Promise<void>;
   addRepair: (record: RepairRecord) => Promise<void>;
   deleteRepair: (id: string) => Promise<void>;
@@ -28,6 +29,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
   const [history, setHistory] = useState<ServiceRecord[]>([]);
   const [repairs, setRepairs] = useState<RepairRecord[]>([]);
+  const [serviceHistory] = useState(() =>
+    createServiceHistoryWriter(saveHistory, setHistory, deleteServicePhoto),
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -40,12 +44,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ]);
         if (cancelled) return;
         setVehicle(storedVehicle);
-        setHistory(storedHistory);
+        serviceHistory.initialize(storedHistory);
         setRepairs(sortRepairs(storedRepairs));
       } catch {
         if (cancelled) return;
         setVehicle(null);
-        setHistory([]);
+        serviceHistory.initialize([]);
         setRepairs([]);
       } finally {
         if (!cancelled) setReady(true);
@@ -54,7 +58,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [serviceHistory]);
 
   const refreshReminder = useCallback(async (nextVehicle: Vehicle | null, nextHistory: ServiceRecord[]) => {
     if (!nextVehicle) {
@@ -85,33 +89,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setVehicle(next);
   }, []);
 
-  const addService = useCallback(async (record: ServiceRecord) => {
-    setHistory((current) => {
-      const next = [record, ...current].sort((a, b) => b.km - a.km || b.date.localeCompare(a.date));
-      void saveHistory(next);
-      return next;
-    });
-  }, []);
-
-  const updateService = useCallback(async (id: string, patch: Partial<ServiceRecord>) => {
-    setHistory((current) => {
-      const next = current.map((record) => (record.id === id ? { ...record, ...patch } : record));
-      void saveHistory(next);
-      return next;
-    });
-  }, []);
-
-  const deleteService = useCallback(async (id: string) => {
-    setHistory((current) => {
-      const record = current.find((item) => item.id === id);
-      if (record?.photoUris?.length) {
-        void deleteRemovedPhotos(record.photoUris, undefined, 'service');
-      }
-      const next = current.filter((item) => item.id !== id);
-      void saveHistory(next);
-      return next;
-    });
-  }, []);
+  const { add: addService, update: updateService, remove: deleteService } = serviceHistory;
 
   const addRepair = useCallback(async (record: RepairRecord) => {
     setRepairs((current) => {
