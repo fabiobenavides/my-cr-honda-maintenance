@@ -11,7 +11,7 @@ function run(label, args) {
   console.log('\n== ' + label + ' ==');
   const result = spawnSync(process.execPath, [expo, ...args], {
     cwd: root,
-    env: { ...process.env, CI: '1', EXPO_NO_TELEMETRY: '1' },
+    env: { ...process.env, CI: '1', EXPO_OFFLINE: '1', EXPO_NO_TELEMETRY: '1' },
     stdio: 'inherit',
   });
   if (result.error) console.error(result.error.message);
@@ -22,13 +22,13 @@ function run(label, args) {
 const outputDir = mkdtempSync(join(tmpdir(), 'honda-expo-web-'));
 try {
   const compatible = run('Expo version validation', ['install', '--check']);
-  const web = run('Web export', ['export', '--platform', 'web', '--output-dir', outputDir]);
+  const web = run('Web export', ['export', '--platform', 'web', '--max-workers', '2', '--output-dir', outputDir]);
   const summary = [
     '## Expo dependency review',
     '',
     '| Check | Result |',
     '| --- | --- |',
-    '| Expo version validation | ' + (compatible ? 'Passed' : 'Not passed (advisory; see logs)') + ' |',
+    '| Expo version validation (installed SDK map) | ' + (compatible ? 'Passed' : 'Not passed (advisory; see logs)') + ' |',
     '| Web export | ' + (web ? 'Passed' : 'Not passed; see logs') + ' |',
     '| Android APK / iOS native build | Not run |',
     '| Installed app test | Not run |',
