@@ -6,16 +6,15 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Badge, Card, PrimaryButton, SecondaryButton } from '../components/ui';
+import { OdometerCard } from '../components/OdometerCard';
 import { useApp } from '../context/AppContext';
 import { getPlan } from '../data/faco-honda';
 import { HONDA_EXTRA_LABEL, hondaExtrasAtKm } from '../data/honda-manual';
 import { formatDate, formatKm } from '../lib/format';
 import {
-  applyTimeLimits,
   effectiveDueDate,
   pendingTasksFromHistory,
-  timeReminders,
-  upcomingServices,
+  vehicleSchedule,
   type TimeReminder,
 } from '../lib/schedule';
 import type { MainTabParamList, RootStackParamList } from '../navigation/types';
@@ -28,19 +27,12 @@ type Props = CompositeScreenProps<
 >;
 
 export default function PlanScreen({ navigation }: Props) {
-  const { vehicle, history, updateService } = useApp();
+  const { vehicle, history, updateService, addOdometerReading } = useApp();
   const [pendingError, setPendingError] = useState<string>();
   if (!vehicle) return null;
 
   const plan = getPlan(vehicle.brand, vehicle.dealerId);
-  const byKm = upcomingServices(vehicle.currentKm, {
-    count: 12,
-    completedKms: history.map((record) => record.km),
-    kmPerMonth: vehicle.avgKmPerMonth,
-    plan,
-  });
-  const reminders = timeReminders(vehicle, history, { upcoming: byKm, plan });
-  const upcoming = applyTimeLimits(byKm, reminders, plan, vehicle);
+  const { upcoming, reminders } = vehicleSchedule(vehicle, history, plan);
   const next = upcoming[0];
   const pendingTasks = plan ? pendingTasksFromHistory(history, plan, vehicle) : [];
 
@@ -58,7 +50,7 @@ export default function PlanScreen({ navigation }: Props) {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.headerRow}>
           {vehicle.photoUris?.[0] ? (
             <Image
@@ -71,9 +63,6 @@ export default function PlanScreen({ navigation }: Props) {
             <Text style={styles.kicker}>{plan?.dealerFullName ?? 'Honda Costa Rica'}</Text>
             <Text style={styles.title}>{vehicleLabel(vehicle)}</Text>
             {vehicle.plate ? <Text style={styles.plate}>Placa {vehicle.plate}</Text> : null}
-            <Text style={styles.meta}>
-              {formatKm(vehicle.currentKm)} · {vehicle.avgKmPerMonth.toLocaleString('es-CR')} km/mes
-            </Text>
           </View>
           <Pressable onPress={() => navigation.navigate('Registrar', { edit: true })} style={styles.editBtn}>
             <Ionicons name="create-outline" size={18} color={colors.primary} />
@@ -97,6 +86,8 @@ export default function PlanScreen({ navigation }: Props) {
             ))}
           </ScrollView>
         ) : null}
+
+        <OdometerCard vehicle={vehicle} save={addOdometerReading} />
 
         {pendingTasks.length > 0 ? (
           <View style={styles.pendingSection}>
@@ -180,7 +171,9 @@ export default function PlanScreen({ navigation }: Props) {
                     </Text>
                     {byTime && service.timeDueDate ? (
                       <Text style={styles.timeDue}>
-                        {service.timeDueDate.getTime() <= Date.now()
+                        {reminders.some((reminder) =>
+                          service.timeRuleIds?.includes(reminder.rule.id) && reminder.status === 'vencido'
+                        )
                           ? 'Por tiempo ya venció: '
                           : 'Por tiempo toca antes: '}
                         {formatDate(service.timeDueDate)} (

@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { getPlan } from '../data/faco-honda';
 import { scheduleNextServiceReminder } from '../lib/notifications';
-import { applyTimeLimits, timeReminders, upcomingServices } from '../lib/schedule';
+import { vehicleSchedule } from '../lib/schedule';
+import { registerOdometerReading } from '../lib/odometer';
 import { deleteRemovedPhotos, deleteServicePhoto } from '../lib/photos';
 import { sortRepairs } from '../lib/repairs';
 import { createServiceHistoryWriter, type ServiceUpdate } from '../lib/service-history';
@@ -14,6 +15,7 @@ type AppContextValue = {
   history: ServiceRecord[];
   /** Arreglos independientes. No entran en el cálculo del plan. */
   repairs: RepairRecord[];
+  addOdometerReading: (km: number) => Promise<void>;
   saveVehicleData: (vehicle: Vehicle) => Promise<void>;
   addService: (record: ServiceRecord) => Promise<void>;
   updateService: (id: string, update: ServiceUpdate) => Promise<void>;
@@ -66,15 +68,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return;
     }
     const plan = getPlan(nextVehicle.brand, nextVehicle.dealerId);
-    const byKm = upcomingServices(nextVehicle.currentKm, {
-      count: 12,
-      completedKms: nextHistory.map((record) => record.km),
-      kmPerMonth: nextVehicle.avgKmPerMonth,
-      plan,
-    });
-    const reminders = timeReminders(nextVehicle, nextHistory, { upcoming: byKm, plan });
-    const next = applyTimeLimits(byKm, reminders, plan, nextVehicle)[0];
-    await scheduleNextServiceReminder(next, reminders);
+    const { upcoming, reminders } = vehicleSchedule(nextVehicle, nextHistory, plan);
+    await scheduleNextServiceReminder(upcoming[0], reminders);
   }, []);
 
   useEffect(() => {
@@ -88,6 +83,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await saveVehicle(next);
     setVehicle(next);
   }, []);
+
+  const addOdometerReading = useCallback(async (km: number) => {
+    if (!vehicle) throw new Error('Registrá el vehículo primero.');
+    await saveVehicleData(registerOdometerReading(vehicle, km, new Date()));
+  }, [vehicle, saveVehicleData]);
 
   const { add: addService, update: updateService, remove: deleteService } = serviceHistory;
 
@@ -118,13 +118,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       history,
       repairs,
       saveVehicleData,
+      addOdometerReading,
       addService,
       updateService,
       deleteService,
       addRepair,
       deleteRepair,
     }),
-    [ready, vehicle, history, repairs, saveVehicleData, addService, updateService, deleteService, addRepair, deleteRepair],
+    [ready, vehicle, history, repairs, saveVehicleData, addOdometerReading, addService, updateService, deleteService, addRepair, deleteRepair],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
