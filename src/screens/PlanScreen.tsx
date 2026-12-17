@@ -5,12 +5,14 @@ import type { CompositeScreenProps } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Badge, Card, PrimaryButton, SecondaryButton } from '../components/ui';
 import { OdometerCard } from '../components/OdometerCard';
+import { Badge, Card, PrimaryButton, SecondaryButton } from '../components/ui';
 import { useApp } from '../context/AppContext';
 import { getPlan } from '../data/faco-honda';
 import { HONDA_EXTRA_LABEL, hondaExtrasAtKm } from '../data/honda-manual';
-import { formatDate, formatKm } from '../lib/format';
+import { inspectionMonthLabel, inspectionStatus } from '../lib/inspections';
+import { marchamoCoverageYear, marchamoRecordForYear } from '../lib/marchamo';
+import { costaRicaDay, formatDate, formatIsoDate, formatKm } from '../lib/format';
 import {
   effectiveDueDate,
   pendingTasksFromHistory,
@@ -27,13 +29,17 @@ type Props = CompositeScreenProps<
 >;
 
 export default function PlanScreen({ navigation }: Props) {
-  const { vehicle, history, updateService, addOdometerReading } = useApp();
+  const { mileageVehicle: vehicle, history, updateService, inspections, marchamos, addOdometerReading } = useApp();
+  const [inspectionNow] = useState(() => new Date());
   const [pendingError, setPendingError] = useState<string>();
   if (!vehicle) return null;
 
   const plan = getPlan(vehicle.brand, vehicle.dealerId);
   const { upcoming, reminders } = vehicleSchedule(vehicle, history, plan);
   const next = upcoming[0];
+  const inspection = inspectionStatus(vehicle, inspections ?? [], inspectionNow);
+  const marchamoYear = marchamoCoverageYear(costaRicaDay(inspectionNow));
+  const marchamo = marchamoRecordForYear(marchamos ?? [], marchamoYear, vehicle.plate);
   const pendingTasks = plan ? pendingTasksFromHistory(history, plan, vehicle) : [];
 
   async function markPendingDone(recordId: string, taskId: string) {
@@ -88,6 +94,30 @@ export default function PlanScreen({ navigation }: Props) {
         ) : null}
 
         <OdometerCard vehicle={vehicle} save={addOdometerReading} />
+
+        <Card style={styles.card}>
+          <Text style={styles.pendingTask}>Inspección vehicular · Costa Rica</Text>
+          <Text style={styles.serviceDate}>
+            {inspections == null ? 'Historial no disponible.'
+              : inspection.followUp ? 'Inspección no aprobada: revisá el seguimiento.'
+                : inspection.periodic?.official ? 'Vigencia anotada: ' + formatIsoDate(inspection.periodic.due)
+                  : inspection.month == null ? 'Agregá tu placa para ver el mes de convocatoria.'
+                    : 'Mes por placa: ' + inspectionMonthLabel(inspection.month) + '.'}
+          </Text>
+          <View style={{ marginTop: spacing.sm }}>
+            <SecondaryButton label="Ver inspección vehicular" onPress={() => navigation.navigate('Inspeccion')} />
+          </View>
+        </Card>
+
+        <Card style={styles.card}>
+          <Text style={styles.pendingTask}>Marchamo {marchamoYear}</Text>
+          <Text style={styles.serviceDate}>
+            {marchamos == null ? 'Historial no disponible.' : marchamo ? 'Pago registrado.' : 'Sin pago registrado.'}
+          </Text>
+          <View style={{ marginTop: spacing.sm }}>
+            <SecondaryButton label="Ver marchamo" onPress={() => navigation.navigate('Marchamo')} />
+          </View>
+        </Card>
 
         {pendingTasks.length > 0 ? (
           <View style={styles.pendingSection}>

@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
+import type { LocalNotice } from '../types';
 import { formatDate, formatKm } from './format';
 import { effectiveDueDate, type TimeReminder, type UpcomingService } from './schedule';
 
@@ -37,6 +38,7 @@ async function scheduleAt(date: Date, title: string, body: string): Promise<void
 export async function scheduleNextServiceReminder(
   service: UpcomingService | undefined,
   reminders: TimeReminder[] = [],
+  additional: LocalNotice[] = [],
 ): Promise<void> {
   if (Platform.OS === 'web') {
     return;
@@ -50,7 +52,7 @@ export async function scheduleNextServiceReminder(
 
   const serviceDate = service ? effectiveDueDate(service) : null;
   const timeOnly = reminders.filter((reminder) => reminder.dueBy === 'tiempo');
-  if (!serviceDate && timeOnly.length === 0) {
+  if (!serviceDate && timeOnly.length === 0 && additional.length === 0) {
     return;
   }
 
@@ -71,6 +73,10 @@ export async function scheduleNextServiceReminder(
         'Próximo mantenimiento de tu carro',
         `Revisión ${service.code} a los ${formatKm(service.km)}, para el ${formatDate(serviceDate)}.${byTime}${radiator}`,
       );
+    }
+
+    for (const notice of additional) {
+      await scheduleAt(notice.date, notice.title, notice.body).catch(() => {});
     }
 
     for (const reminder of timeOnly) {

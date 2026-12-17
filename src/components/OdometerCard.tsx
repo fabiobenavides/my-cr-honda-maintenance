@@ -90,6 +90,7 @@ export function OdometerCard({ vehicle, save }: { vehicle: Vehicle; save: (km: n
           {readings.slice().reverse().map((reading) => (
             <Text key={reading.date} style={styles.hint}>
               {formatDate(new Date(reading.date + 'T18:00:00Z'))} · {formatKm(reading.km)}
+              {reading.source === 'inspection' ? ' · Inspección' : reading.source === 'marchamo' ? ' · Marchamo' : ' · Manual'}
             </Text>
           ))}
         </View>

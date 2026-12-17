@@ -14,8 +14,10 @@ export interface OdometerReading {
   /** Día de Costa Rica (AAAA-MM-DD). */
   date: string;
   km: number;
-  /** Lectura conocida antes de crear esta entrada, para corregirla en el día. */
+  /** Lectura previa: permite corregir una lectura manual del mismo día. */
   minimumKm: number;
+  /** Solo para lecturas derivadas del historial; no se copian al odómetro manual. */
+  source?: 'inspection' | 'marchamo';
 }
 
 export interface Vehicle {
@@ -25,9 +27,8 @@ export interface Vehicle {
   modelOther?: string;
   year: number;
   currentKm: number;
-  /** Promedio manual de respaldo hasta tener lecturas en días distintos. */
+  /** Promedio manual hasta tener dos fechas distintas. */
   avgKmPerMonth: number;
-  /** Se guarda junto al kilometraje para que ambas cosas se actualicen juntas. */
   odometer?: { startingKm: number; readings: OdometerReading[] };
   updatedAt: string;
   /**
@@ -80,3 +81,37 @@ export function vehicleLabel(vehicle: Vehicle): string {
   const model = vehicle.model === 'Otros' ? vehicle.modelOther?.trim() || 'Otros' : vehicle.model;
   return `${vehicle.brand} ${model} ${vehicle.year}`;
 }
+
+export const INSPECTION_SEVERITIES = ['Leve', 'Grave', 'Peligrosa'] as const;
+export type InspectionSeverity = (typeof INSPECTION_SEVERITIES)[number];
+
+export interface InspectionRecord {
+  id: string;
+  /** Día en Costa Rica (AAAA-MM-DD). */
+  date: string;
+  type: 'initial' | 'partial' | 'full';
+  /** Todos los intentos de seguimiento apuntan a la inspección inicial. */
+  initialId?: string;
+  result: 'passed' | 'failed';
+  cost: number;
+  km?: number;
+  defects: { severity: InspectionSeverity; description: string }[];
+  photoUris?: string[];
+  /** Vigencia de aprobación o fecha indicada para el seguimiento, según el resultado. */
+  officialDate?: string;
+  /** Placa normalizada en la fecha del registro. */
+  plate?: string;
+}
+
+export interface MarchamoRecord {
+  id: string;
+  /** Año de vigencia del recibo, no necesariamente el año del pago. */
+  coverageYear: number;
+  date: string;
+  cost: number;
+  /** Lectura opcional del día del pago; puede aportar al plan. */
+  km?: number;
+  plate?: string;
+}
+
+export type LocalNotice = { date: Date; title: string; body: string };

@@ -1,21 +1,30 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getPlan } from '../data/faco-honda';
+import { inspectionNotices, sortInspections } from '../lib/inspections';
+import { marchamoNotices, saveMarchamoInList } from '../lib/marchamo';
 import { scheduleNextServiceReminder } from '../lib/notifications';
+import { withDocumentMileage } from '../lib/document-mileage';
+import { InvalidOdometerReading, registerOdometerReading } from '../lib/odometer';
 import { vehicleSchedule } from '../lib/schedule';
-import { registerOdometerReading } from '../lib/odometer';
 import { deleteRemovedPhotos, deleteServicePhoto } from '../lib/photos';
 import { sortRepairs } from '../lib/repairs';
 import { createServiceHistoryWriter, type ServiceUpdate } from '../lib/service-history';
-import { loadHistory, loadRepairs, loadVehicle, saveHistory, saveRepairs, saveVehicle } from '../lib/storage';
-import type { RepairRecord, ServiceRecord, Vehicle } from '../types';
+import { loadHistory, loadInspections, loadMarchamos, loadRepairs, loadVehicle, saveHistory, saveInspections, saveMarchamos, saveRepairs, saveVehicle } from '../lib/storage';
+import type { InspectionRecord, MarchamoRecord, RepairRecord, ServiceRecord, Vehicle } from '../types';
 
 type AppContextValue = {
   ready: boolean;
+  inspections: InspectionRecord[] | null;
+  marchamos: MarchamoRecord[] | null;
+  saveMarchamo: (record: MarchamoRecord) => Promise<void>;
+  addInspection: (record: InspectionRecord) => Promise<void>;
   vehicle: Vehicle | null;
+  /** Copia de lectura para el Plan: incluye documentos sin modificar el vehículo persistido. */
+  mileageVehicle: Vehicle | null;
+  addOdometerReading: (km: number) => Promise<void>;
   history: ServiceRecord[];
   /** Arreglos independientes. No entran en el cálculo del plan. */
   repairs: RepairRecord[];
-  addOdometerReading: (km: number) => Promise<void>;
   saveVehicleData: (vehicle: Vehicle) => Promise<void>;
   addService: (record: ServiceRecord) => Promise<void>;
   updateService: (id: string, update: ServiceUpdate) => Promise<void>;
@@ -28,6 +37,13 @@ const AppContext = createContext<AppContextValue | undefined>(undefined);
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
+  const [inspections, setInspections] = useState<InspectionRecord[] | null>(null);
+  const inspectionRecords = useRef<InspectionRecord[] | null>(null);
+  const inspectionWrites = useRef<Promise<void>>(Promise.resolve());
+  const [marchamos, setMarchamos] = useState<MarchamoRecord[] | null>(null);
+  const marchamoRecords = useRef<MarchamoRecord[] | null>(null);
+  const marchamoWrites = useRef<Promise<void>>(Promise.resolve());
+  const reminderWrites = useRef<Promise<void>>(Promise.resolve());
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
   const [history, setHistory] = useState<ServiceRecord[]>([]);
   const [repairs, setRepairs] = useState<RepairRecord[]>([]);
@@ -39,13 +55,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     (async () => {
       try {
-        const [storedVehicle, storedHistory, storedRepairs] = await Promise.all([
+        const [storedVehicle, storedHistory, storedRepairs, storedInspections, storedMarchamos] = await Promise.all([
           loadVehicle(),
           loadHistory(),
           loadRepairs(),
+          loadInspections().then(sortInspections).catch(() => null),
+          loadMarchamos().catch(() => null),
         ]);
         if (cancelled) return;
         setVehicle(storedVehicle);
+        inspectionRecords.current = storedInspections;
+        setInspections(storedInspections);
+        marchamoRecords.current = storedMarchamos;
+        setMarchamos(storedMarchamos);
         serviceHistory.initialize(storedHistory);
         setRepairs(sortRepairs(storedRepairs));
       } catch {
@@ -62,22 +84,60 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [serviceHistory]);
 
-  const refreshReminder = useCallback(async (nextVehicle: Vehicle | null, nextHistory: ServiceRecord[]) => {
+  const refreshReminder = useCallback(async (nextVehicle: Vehicle | null, nextHistory: ServiceRecord[], nextInspections: InspectionRecord[] | null, nextMarchamos: MarchamoRecord[] | null) => {
     if (!nextVehicle) {
       await scheduleNextServiceReminder(undefined);
       return;
     }
     const plan = getPlan(nextVehicle.brand, nextVehicle.dealerId);
     const { upcoming, reminders } = vehicleSchedule(nextVehicle, nextHistory, plan);
-    await scheduleNextServiceReminder(upcoming[0], reminders);
+    const now = new Date();
+    const notices = [
+      ...(nextInspections == null ? [] : inspectionNotices(nextVehicle, nextInspections, now)),
+      ...(nextMarchamos == null ? [] : marchamoNotices(nextMarchamos, now, nextVehicle.plate)),
+    ];
+    await scheduleNextServiceReminder(upcoming[0], reminders, notices);
   }, []);
+
+  const mileageVehicle = useMemo(
+    () => vehicle ? withDocumentMileage(vehicle, inspections ?? [], marchamos ?? []) : null,
+    [vehicle, inspections, marchamos],
+  );
 
   useEffect(() => {
     if (!ready) return;
-    refreshReminder(vehicle, history).catch(() => {
-      // Las notificaciones pueden fallar en web o si el usuario deniega el permiso.
+    reminderWrites.current = reminderWrites.current
+      .then(() => refreshReminder(mileageVehicle, history, inspections, marchamos))
+      .catch(() => {
+        // Las notificaciones pueden fallar en web o si el usuario deniega el permiso.
+      });
+  }, [ready, mileageVehicle, history, inspections, marchamos, refreshReminder]);
+
+  const addInspection = useCallback((record: InspectionRecord) => {
+    const saved = inspectionWrites.current.then(async () => {
+      const current = inspectionRecords.current;
+      if (!current) throw new Error('No pudimos abrir el historial.');
+      const next = sortInspections([record, ...current]);
+      await saveInspections(next);
+      inspectionRecords.current = next;
+      setInspections(next);
     });
-  }, [ready, vehicle, history, refreshReminder]);
+    inspectionWrites.current = saved.catch(() => {});
+    return saved;
+  }, []);
+
+  const saveMarchamo = useCallback((record: MarchamoRecord) => {
+    const saved = marchamoWrites.current.then(async () => {
+      const current = marchamoRecords.current;
+      if (!current) throw new Error('No pudimos abrir el historial de marchamos.');
+      const next = saveMarchamoInList(current, record);
+      await saveMarchamos(next);
+      marchamoRecords.current = next;
+      setMarchamos(next);
+    });
+    marchamoWrites.current = saved.catch(() => {});
+    return saved;
+  }, []);
 
   const saveVehicleData = useCallback(async (next: Vehicle) => {
     await saveVehicle(next);
@@ -86,8 +146,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const addOdometerReading = useCallback(async (km: number) => {
     if (!vehicle) throw new Error('Registrá el vehículo primero.');
+    const latestDocument = mileageVehicle?.odometer?.readings.findLast((item) => item.source != null);
+    if (latestDocument && km < latestDocument.km) {
+      throw new InvalidOdometerReading('La lectura no puede ser menor a la última que anotaste en inspección o marchamo.');
+    }
     await saveVehicleData(registerOdometerReading(vehicle, km, new Date()));
-  }, [vehicle, saveVehicleData]);
+  }, [vehicle, mileageVehicle, saveVehicleData]);
 
   const { add: addService, update: updateService, remove: deleteService } = serviceHistory;
 
@@ -114,18 +178,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       ready,
+      inspections,
+      addInspection,
+      marchamos,
+      saveMarchamo,
       vehicle,
+      mileageVehicle,
+      addOdometerReading,
       history,
       repairs,
       saveVehicleData,
-      addOdometerReading,
       addService,
       updateService,
       deleteService,
       addRepair,
       deleteRepair,
     }),
-    [ready, vehicle, history, repairs, saveVehicleData, addOdometerReading, addService, updateService, deleteService, addRepair, deleteRepair],
+    [ready, vehicle, mileageVehicle, addOdometerReading, history, repairs, inspections, addInspection, marchamos, saveMarchamo, saveVehicleData, addService, updateService, deleteService, addRepair, deleteRepair],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

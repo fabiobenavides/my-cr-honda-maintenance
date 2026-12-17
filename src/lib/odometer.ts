@@ -65,3 +65,11 @@ export function mileageProjection(vehicle: Vehicle) {
     measured,
   };
 }
+
+/** Campo opcional de lecturas de documentos, sin redondear ni aceptar separadores. */
+export function parseOptionalOdometerKm(input: string): number | undefined | null {
+  const text = input.trim();
+  if (!text) return undefined;
+  const km = Number(text);
+  return /^\d+$/.test(text) && Number.isSafeInteger(km) ? km : null;
+}
