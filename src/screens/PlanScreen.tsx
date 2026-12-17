@@ -5,17 +5,18 @@ import type { CompositeScreenProps } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { OdometerCard } from '../components/OdometerCard';
 import { Badge, Card, PrimaryButton, SecondaryButton } from '../components/ui';
 import { useApp } from '../context/AppContext';
 import { getPlan } from '../data/faco-honda';
 import { HONDA_EXTRA_LABEL, hondaExtrasAtKm } from '../data/honda-manual';
-import { formatDate, formatKm } from '../lib/format';
+import { inspectionMonthLabel, inspectionStatus } from '../lib/inspections';
+import { marchamoCoverageYear, marchamoRecordForYear } from '../lib/marchamo';
+import { costaRicaDay, formatDate, formatIsoDate, formatKm } from '../lib/format';
 import {
-  applyTimeLimits,
   effectiveDueDate,
   pendingTasksFromHistory,
-  timeReminders,
-  upcomingServices,
+  vehicleSchedule,
   type TimeReminder,
 } from '../lib/schedule';
 import type { MainTabParamList, RootStackParamList } from '../navigation/types';
@@ -28,20 +29,17 @@ type Props = CompositeScreenProps<
 >;
 
 export default function PlanScreen({ navigation }: Props) {
-  const { vehicle, history, updateService } = useApp();
+  const { mileageVehicle: vehicle, history, updateService, inspections, marchamos, addOdometerReading } = useApp();
+  const [inspectionNow] = useState(() => new Date());
   const [pendingError, setPendingError] = useState<string>();
   if (!vehicle) return null;
 
   const plan = getPlan(vehicle.brand, vehicle.dealerId);
-  const byKm = upcomingServices(vehicle.currentKm, {
-    count: 12,
-    completedKms: history.map((record) => record.km),
-    kmPerMonth: vehicle.avgKmPerMonth,
-    plan,
-  });
-  const reminders = timeReminders(vehicle, history, { upcoming: byKm, plan });
-  const upcoming = applyTimeLimits(byKm, reminders, plan, vehicle);
+  const { upcoming, reminders } = vehicleSchedule(vehicle, history, plan);
   const next = upcoming[0];
+  const inspection = inspectionStatus(vehicle, inspections ?? [], inspectionNow);
+  const marchamoYear = marchamoCoverageYear(costaRicaDay(inspectionNow));
+  const marchamo = marchamoRecordForYear(marchamos ?? [], marchamoYear, vehicle.plate);
   const pendingTasks = plan ? pendingTasksFromHistory(history, plan, vehicle) : [];
 
   async function markPendingDone(recordId: string, taskId: string) {
@@ -58,7 +56,7 @@ export default function PlanScreen({ navigation }: Props) {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.headerRow}>
           {vehicle.photoUris?.[0] ? (
             <Image
@@ -71,9 +69,6 @@ export default function PlanScreen({ navigation }: Props) {
             <Text style={styles.kicker}>{plan?.dealerFullName ?? 'Honda Costa Rica'}</Text>
             <Text style={styles.title}>{vehicleLabel(vehicle)}</Text>
             {vehicle.plate ? <Text style={styles.plate}>Placa {vehicle.plate}</Text> : null}
-            <Text style={styles.meta}>
-              {formatKm(vehicle.currentKm)} · {vehicle.avgKmPerMonth.toLocaleString('es-CR')} km/mes
-            </Text>
           </View>
           <Pressable onPress={() => navigation.navigate('Registrar', { edit: true })} style={styles.editBtn}>
             <Ionicons name="create-outline" size={18} color={colors.primary} />
@@ -97,6 +92,32 @@ export default function PlanScreen({ navigation }: Props) {
             ))}
           </ScrollView>
         ) : null}
+
+        <OdometerCard vehicle={vehicle} save={addOdometerReading} />
+
+        <Card style={styles.card}>
+          <Text style={styles.pendingTask}>Inspección vehicular · Costa Rica</Text>
+          <Text style={styles.serviceDate}>
+            {inspections == null ? 'Historial no disponible.'
+              : inspection.followUp ? 'Inspección no aprobada: revisá el seguimiento.'
+                : inspection.periodic?.official ? 'Vigencia anotada: ' + formatIsoDate(inspection.periodic.due)
+                  : inspection.month == null ? 'Agregá tu placa para ver el mes de convocatoria.'
+                    : 'Mes por placa: ' + inspectionMonthLabel(inspection.month) + '.'}
+          </Text>
+          <View style={{ marginTop: spacing.sm }}>
+            <SecondaryButton label="Ver inspección vehicular" onPress={() => navigation.navigate('Inspeccion')} />
+          </View>
+        </Card>
+
+        <Card style={styles.card}>
+          <Text style={styles.pendingTask}>Marchamo {marchamoYear}</Text>
+          <Text style={styles.serviceDate}>
+            {marchamos == null ? 'Historial no disponible.' : marchamo ? 'Pago registrado.' : 'Sin pago registrado.'}
+          </Text>
+          <View style={{ marginTop: spacing.sm }}>
+            <SecondaryButton label="Ver marchamo" onPress={() => navigation.navigate('Marchamo')} />
+          </View>
+        </Card>
 
         {pendingTasks.length > 0 ? (
           <View style={styles.pendingSection}>
@@ -180,7 +201,9 @@ export default function PlanScreen({ navigation }: Props) {
                     </Text>
                     {byTime && service.timeDueDate ? (
                       <Text style={styles.timeDue}>
-                        {service.timeDueDate.getTime() <= Date.now()
+                        {reminders.some((reminder) =>
+                          service.timeRuleIds?.includes(reminder.rule.id) && reminder.status === 'vencido'
+                        )
                           ? 'Por tiempo ya venció: '
                           : 'Por tiempo toca antes: '}
                         {formatDate(service.timeDueDate)} (

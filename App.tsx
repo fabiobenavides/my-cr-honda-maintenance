@@ -11,6 +11,8 @@ import { AppProvider, useApp } from './src/context/AppContext';
 import { rootNavigationKey } from './src/navigation/root';
 import type { MainTabParamList, RootStackParamList } from './src/navigation/types';
 import DetalleRevisionScreen from './src/screens/DetalleRevisionScreen';
+import MarchamoScreen from './src/screens/MarchamoScreen';
+import InspeccionScreen from './src/screens/InspeccionScreen';
 import HistorialScreen from './src/screens/HistorialScreen';
 import PlanScreen from './src/screens/PlanScreen';
 import RegistrarArregloScreen from './src/screens/RegistrarArregloScreen';
@@ -80,6 +82,8 @@ function RootNavigator() {
         {vehicle ? (
           <>
             <Stack.Screen name="Main" component={MainTabs} options={{ headerShown: false }} />
+            <Stack.Screen name="Marchamo" component={MarchamoScreen} options={{ title: 'Marchamo' }} />
+            <Stack.Screen name="Inspeccion" component={InspeccionScreen} options={{ title: 'Inspección en Costa Rica' }} />
             <Stack.Screen
               name="Detalle"
               component={DetalleRevisionScreen}

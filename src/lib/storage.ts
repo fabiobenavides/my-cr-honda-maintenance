@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { RepairRecord, ServiceRecord, Vehicle } from '../types';
+import type { InspectionRecord, MarchamoRecord, RepairRecord, ServiceRecord, Vehicle } from '../types';
 
 const VEHICLE_KEY = '@my-car-maintenance/vehicle';
 const HISTORY_KEY = '@my-car-maintenance/history';
@@ -65,4 +65,33 @@ export async function loadRepairs(): Promise<RepairRecord[]> {
 
 export async function saveRepairs(repairs: RepairRecord[]): Promise<void> {
   await AsyncStorage.setItem(REPAIRS_KEY, JSON.stringify(repairs));
+}
+
+const INSPECTIONS_KEY = '@my-car-maintenance/inspections';
+
+export async function loadInspections(): Promise<InspectionRecord[]> {
+  // No confundir un fallo de lectura con una lista vacía que luego se pueda sobrescribir.
+  const raw = await AsyncStorage.getItem(INSPECTIONS_KEY);
+  if (!raw) return [];
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed)) throw new Error('Historial de inspecciones inválido.');
+  return parsed as InspectionRecord[];
+}
+
+export async function saveInspections(records: InspectionRecord[]): Promise<void> {
+  await AsyncStorage.setItem(INSPECTIONS_KEY, JSON.stringify(records));
+}
+
+const MARCHAMO_KEY = '@my-car-maintenance/marchamos';
+
+export async function loadMarchamos(): Promise<MarchamoRecord[]> {
+  const raw = await AsyncStorage.getItem(MARCHAMO_KEY);
+  if (!raw) return [];
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed)) throw new Error('Historial de marchamos inválido.');
+  return parsed as MarchamoRecord[];
+}
+
+export async function saveMarchamos(records: MarchamoRecord[]): Promise<void> {
+  await AsyncStorage.setItem(MARCHAMO_KEY, JSON.stringify(records));
 }
