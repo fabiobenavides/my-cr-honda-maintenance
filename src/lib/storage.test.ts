@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import type { RepairRecord, ServiceRecord, Vehicle } from '../types';
-import { loadHistory, loadRepairs, loadVehicle, saveHistory, saveRepairs, saveVehicle } from './storage';
+import type { InspectionRecord, RepairRecord, ServiceRecord, Vehicle } from '../types';
+import { loadHistory, loadInspections, loadRepairs, loadVehicle, saveHistory, saveInspections, saveRepairs, saveVehicle } from './storage';
 
 const store = new Map<string, string>();
 
@@ -183,5 +183,26 @@ describe('storage de arreglos', () => {
     await expect(loadRepairs()).resolves.toEqual([]);
     store.set('@my-car-maintenance/repairs', JSON.stringify({ foo: 1 }));
     await expect(loadRepairs()).resolves.toEqual([]);
+  });
+});
+
+describe('storage de inspecciones', () => {
+  beforeEach(() => store.clear());
+
+  it('mantiene la foto y el vínculo de la reinspección sin tocar el historial mecánico', async () => {
+    const visit: InspectionRecord = {
+      id: 'itv-2', type: 'partial', initialId: 'itv-1', date: '2026-12-06',
+      plate: 'ABC120', cost: 3200, result: 'passed', defects: [],
+      photoUris: ['file:///document/inspection-photos/report.jpg'],
+    };
+    await saveHistory(history);
+    await saveInspections([visit]);
+    await expect(loadInspections()).resolves.toEqual([visit]);
+    await expect(loadHistory()).resolves.toEqual(history);
+  });
+
+  it('no presenta datos dañados como un historial vacío', async () => {
+    store.set('@my-car-maintenance/inspections', '{');
+    await expect(loadInspections()).rejects.toThrow();
   });
 });

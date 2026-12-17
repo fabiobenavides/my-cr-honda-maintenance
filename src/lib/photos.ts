@@ -9,11 +9,12 @@ export const SERVICE_PHOTO_DIR = 'service-photos';
 export const WEB_PHOTO_MAX_EDGE = 1280;
 export const WEB_PHOTO_JPEG_QUALITY = 0.7;
 
-export type PhotoKind = 'vehicle' | 'service';
+export type PhotoKind = 'vehicle' | 'service' | 'inspection';
 
 const PHOTO_DIRS: Record<PhotoKind, string> = {
   vehicle: VEHICLE_PHOTO_DIR,
   service: SERVICE_PHOTO_DIR,
+  inspection: 'inspection-photos',
 };
 
 export function photoDir(kind: PhotoKind): string {

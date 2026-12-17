@@ -69,3 +69,23 @@ export function vehicleLabel(vehicle: Vehicle): string {
   const model = vehicle.model === 'Otros' ? vehicle.modelOther?.trim() || 'Otros' : vehicle.model;
   return `${vehicle.brand} ${model} ${vehicle.year}`;
 }
+
+export const INSPECTION_SEVERITIES = ['Leve', 'Grave', 'Peligrosa'] as const;
+export type InspectionSeverity = (typeof INSPECTION_SEVERITIES)[number];
+
+export interface InspectionRecord {
+  id: string;
+  /** Día en Costa Rica (AAAA-MM-DD). */
+  date: string;
+  type: 'initial' | 'partial' | 'full';
+  /** Todos los intentos de seguimiento apuntan a la inspección inicial. */
+  initialId?: string;
+  result: 'passed' | 'failed';
+  cost: number;
+  defects: { severity: InspectionSeverity; description: string }[];
+  photoUris?: string[];
+  /** Vigencia de aprobación o fecha indicada para el seguimiento, según el resultado. */
+  officialDate?: string;
+  /** Placa normalizada en la fecha del registro. */
+  plate?: string;
+}

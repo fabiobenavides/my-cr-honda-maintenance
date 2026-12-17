@@ -9,7 +9,8 @@ import { Badge, Card, PrimaryButton, SecondaryButton } from '../components/ui';
 import { useApp } from '../context/AppContext';
 import { getPlan } from '../data/faco-honda';
 import { HONDA_EXTRA_LABEL, hondaExtrasAtKm } from '../data/honda-manual';
-import { formatDate, formatKm } from '../lib/format';
+import { inspectionMonthLabel, inspectionStatus } from '../lib/inspections';
+import { formatDate, formatIsoDate, formatKm } from '../lib/format';
 import {
   applyTimeLimits,
   effectiveDueDate,
@@ -28,7 +29,8 @@ type Props = CompositeScreenProps<
 >;
 
 export default function PlanScreen({ navigation }: Props) {
-  const { vehicle, history, updateService } = useApp();
+  const { vehicle, history, updateService, inspections } = useApp();
+  const [inspectionNow] = useState(() => new Date());
   const [pendingError, setPendingError] = useState<string>();
   if (!vehicle) return null;
 
@@ -42,6 +44,7 @@ export default function PlanScreen({ navigation }: Props) {
   const reminders = timeReminders(vehicle, history, { upcoming: byKm, plan });
   const upcoming = applyTimeLimits(byKm, reminders, plan, vehicle);
   const next = upcoming[0];
+  const inspection = inspectionStatus(vehicle, inspections ?? [], inspectionNow);
   const pendingTasks = plan ? pendingTasksFromHistory(history, plan, vehicle) : [];
 
   async function markPendingDone(recordId: string, taskId: string) {
@@ -97,6 +100,20 @@ export default function PlanScreen({ navigation }: Props) {
             ))}
           </ScrollView>
         ) : null}
+
+        <Card style={styles.card}>
+          <Text style={styles.pendingTask}>Inspección vehicular · Costa Rica</Text>
+          <Text style={styles.serviceDate}>
+            {inspections == null ? 'Historial no disponible.'
+              : inspection.followUp ? 'Inspección no aprobada: revisá el seguimiento.'
+                : inspection.periodic?.official ? 'Vigencia anotada: ' + formatIsoDate(inspection.periodic.due)
+                  : inspection.month == null ? 'Agregá tu placa para ver el mes de convocatoria.'
+                    : 'Mes por placa: ' + inspectionMonthLabel(inspection.month) + '.'}
+          </Text>
+          <View style={{ marginTop: spacing.sm }}>
+            <SecondaryButton label="Ver inspección vehicular" onPress={() => navigation.navigate('Inspeccion')} />
+          </View>
+        </Card>
 
         {pendingTasks.length > 0 ? (
           <View style={styles.pendingSection}>
@@ -180,7 +197,9 @@ export default function PlanScreen({ navigation }: Props) {
                     </Text>
                     {byTime && service.timeDueDate ? (
                       <Text style={styles.timeDue}>
-                        {service.timeDueDate.getTime() <= Date.now()
+                        {reminders.some((reminder) =>
+                          service.timeRuleIds?.includes(reminder.rule.id) && reminder.status === 'vencido'
+                        )
                           ? 'Por tiempo ya venció: '
                           : 'Por tiempo toca antes: '}
                         {formatDate(service.timeDueDate)} (

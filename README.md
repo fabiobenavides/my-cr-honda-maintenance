@@ -136,3 +136,13 @@ Los datos del plan están separados de la interfaz: `brand` / `dealer` → plan.
 - Source: [Honda CR-V 2021 owner's manual (Spanish)](https://www.hondauniversidad.mx/static/agency-go-virtual/Honda/Manuales-Honda/CR-V/MANUAL_CR-V_2021.pdf), maintenance schedule, pp. 667–677 (general-countries table, 2.4 L non-turbo).
 - **Local storage.** Vehicle, history, and repairs are saved on the device with AsyncStorage.
 - **Built with Expo and React Native** (TypeScript), for Android, iOS, and web.
+
+### Inspección técnica vehicular (Costa Rica)
+
+Desde **Plan → Ver inspección vehicular** se muestra la convocatoria por el último dígito de la placa de vehículos particulares: 1–9 para enero–septiembre, 0 para octubre. Si guardás la vigencia indicada en la tarjeta, se prioriza esa fecha. Sin fecha oficial, el mes por placa es orientativo; no se presupone una renovación anual en vehículos de hasta cinco años modelo. No aplica a los calendarios especiales de transporte público ni al transporte de productos peligrosos.
+
+Podés guardar el resultado, el costo en colones, faltas leves/graves/peligrosas y una foto del informe. Las reinspecciones y nuevas inspecciones completas quedan enlazadas al registro inicial. La fecha del informe prevalece sobre la referencia de 30 días naturales mostrada para un solo defecto grave o peligroso; una reinspección fallida no reinicia el conteo. Con dos o más defectos graves o peligrosos se indica una inspección completa, no una reinspección parcial. El aviso no acredita vigencia, prórroga ni permiso para circular. Confirmá el trámite y el vencimiento en el informe.
+
+Los datos y las fotos se guardan en el dispositivo. Android/iOS pueden programar avisos si se permite la notificación; en web se muestra el estado en el Plan y en la pantalla de inspección.
+
+Referencias: [preguntas frecuentes de DEKRA](https://www.dekra.cr/es/preguntas-frecuentes/), [Ley de Tránsito (artículo 30)](https://sinalevi.go.cr/ResultadosNormativa/Informacion?param1=73504&param2=151475&param3=1), [publicación de COSEVI con la referencia de 30 días](https://www.csv.go.cr/documents/20126/6361202/3116-22%2Bextra%2B.pdf#page=7).
