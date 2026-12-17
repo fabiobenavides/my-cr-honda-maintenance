@@ -10,6 +10,14 @@ export const HONDA_MODELS = [
 
 export type HondaModel = (typeof HONDA_MODELS)[number];
 
+export interface OdometerReading {
+  /** Día de Costa Rica (AAAA-MM-DD). */
+  date: string;
+  km: number;
+  /** Lectura conocida antes de crear esta entrada, para corregirla en el día. */
+  minimumKm: number;
+}
+
 export interface Vehicle {
   brand: 'Honda';
   dealerId: 'faco';
@@ -17,7 +25,10 @@ export interface Vehicle {
   modelOther?: string;
   year: number;
   currentKm: number;
+  /** Promedio manual de respaldo hasta tener lecturas en días distintos. */
   avgKmPerMonth: number;
+  /** Se guarda junto al kilometraje para que ambas cosas se actualicen juntas. */
+  odometer?: { startingKm: number; readings: OdometerReading[] };
   updatedAt: string;
   /**
    * Cuándo se registró el carro en la app (ISO). Base para los recordatorios por

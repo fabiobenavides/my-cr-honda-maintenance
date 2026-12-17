@@ -145,6 +145,10 @@ export default function RegistrarCarroScreen({ navigation, route }: Props) {
     if (!Number.isFinite(parsedKm) || parsedKm < 0) {
       nextErrors.currentKm = 'Ingresá el kilometraje actual (0 o más).';
     }
+    const lastReading = vehicle?.odometer?.readings.at(-1);
+    if (lastReading && parsedKm < lastReading.km) {
+      nextErrors.currentKm = 'No puede ser menor a la última lectura guardada en el Plan.';
+    }
     const parsedAvg = Number(avgKmPerMonth.replace(/,/g, ''));
     if (!Number.isFinite(parsedAvg) || parsedAvg <= 0) {
       nextErrors.avgKmPerMonth = 'Ingresá los kilómetros promedio por mes (mayor a 0).';
@@ -160,6 +164,7 @@ export default function RegistrarCarroScreen({ navigation, route }: Props) {
       year: parsedYear,
       currentKm: Math.round(parsedKm),
       avgKmPerMonth: parsedAvg,
+      odometer: vehicle?.odometer,
       updatedAt: new Date().toISOString(),
       registeredAt: vehicle?.registeredAt ?? vehicle?.updatedAt ?? new Date().toISOString(),
       plate: normalizedPlate || undefined,
