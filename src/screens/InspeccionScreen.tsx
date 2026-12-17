@@ -29,7 +29,7 @@ export default function InspeccionScreen() {
     return <View style={styles.content}><ErrorText message="No pudimos abrir el historial. Cerrá y volvé a abrir la app antes de registrar una inspección." /></View>;
   }
 
-  const { month, periodic, followUp } = inspectionStatus(vehicle, inspections, now);
+  const { month, intervalYears, periodic, followUp } = inspectionStatus(vehicle, inspections, now);
 
   return (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -41,16 +41,20 @@ export default function InspeccionScreen() {
               ? 'Agregá una placa que termine en número en Editar vehículo para ver el mes de convocatoria.'
               : 'Mes de convocatoria por placa: ' + inspectionMonthLabel(month) + '.'}
           </Text>
+          <Text style={styles.hint}>
+            Frecuencia por año modelo: {intervalYears === 2 ? 'cada dos años' : 'cada año'}.
+          </Text>
           {periodic?.official ? (
             <Text style={styles.text}>Vigencia anotada: {formatIsoDate(periodic.due)}.</Text>
           ) : !periodic ? (
             <Text style={styles.hint}>
-              Para saber en qué año te toca, registrá la vigencia que indica tu tarjeta de inspección. Los vehículos nuevos pueden tener una frecuencia distinta.
+              Para saber en qué año te toca, registrá una inspección aprobada o la vigencia que indica tu tarjeta.
             </Text>
           ) : (
             <Text style={styles.hint}>
               Próxima convocatoria estimada: {inspectionMonthLabel(month!)} de {periodic.due.slice(0, 4)}.
-              Confirmá el vencimiento en tu tarjeta de inspección.
+              {periodic.due < inspectionDay(now) ? ' La fecha estimada ya pasó.' : ''}
+              {' '}Confirmá el vencimiento en tu tarjeta de inspección.
             </Text>
           )}
           {periodic && !followUp && periodic.due >= inspectionDay(now) ? (

@@ -33,13 +33,31 @@ function calendarWindow(year: number, month: number) {
   };
 }
 
-function plateWindow(month: number, day: string) {
-  let year = Number(day.slice(0, 4));
-  if (Number(day.slice(5, 7)) > month) year++;
+const BIENNIAL_MAX_AGE = 5;
+
+/** Ley de Tránsito 9078, art. 30(d–e), para automóviles particulares. */
+export function inspectionIntervalYears(modelYear: number, cycleYear: number): 1 | 2 {
+  return cycleYear - modelYear <= BIENNIAL_MAX_AGE ? 2 : 1;
+}
+
+function monthPeriod(year: number, month: number) {
   return {
     ...calendarWindow(year, month),
-    ends: new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10),
+    due: new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10),
+    official: false,
   };
+}
+
+function estimatedAfterApproval(modelYear: number, month: number, visitDate: string) {
+  const year = Number(visitDate.slice(0, 4));
+  // Una inspección de enero hecha en diciembre pertenece a la convocatoria de enero.
+  const cycleYear = year + (month === 1 && visitDate.slice(5, 7) === '12' ? 1 : 0);
+  const interval = inspectionIntervalYears(modelYear, cycleYear);
+  // Sin tarjeta, no asumimos vigencia más allá de la entrada al régimen anual.
+  // Es un aviso conservador; una fecha anotada en la tarjeta prevalece.
+  const firstAnnualYear = modelYear + BIENNIAL_MAX_AGE + 1;
+  const estimatedYear = Math.min(cycleYear + interval, Math.max(cycleYear + 1, firstAnnualYear));
+  return monthPeriod(estimatedYear, month);
 }
 
 export function sortInspections(records: InspectionRecord[]): InspectionRecord[] {
@@ -63,24 +81,24 @@ export function inspectionStatus(
   const relevant = sortInspections(records.filter((r) => sameVehicle(r, plate)));
   const latest = relevant[0];
   const initial = latest?.initialId ? relevant.find((r) => r.id === latest.initialId) : latest;
-  let window = month == null ? null : plateWindow(month, today);
-  const recentlyApprovedWithoutDate = latest?.result === 'passed' && !latest.officialDate;
-  // Hasta cinco años modelo, la ley dispone periodicidad bienal. Sin la vigencia
-  // exacta, no afirmamos que le toca el año que viene ni la calculamos por aproximación.
-  const annual = window != null && Number(window.ends.slice(0, 4)) - vehicle.year > 5;
-  if (annual && month != null && window && recentlyApprovedWithoutDate && latest.date >= window.opens) {
-    window = plateWindow(month, shiftDay(window.ends, 1));
-  }
+  const currentYear = Number(today.slice(0, 4));
+  const intervalYears = inspectionIntervalYears(vehicle.year, currentYear);
   const officialDue = latest?.result === 'passed' ? latest.officialDate : undefined;
+  // Sin inspección aprobada conocida, la placa sola no determina el año del ciclo bienal.
+  const upcomingPlateYear = month != null && Number(today.slice(5, 7)) > month
+    ? currentYear + 1
+    : currentYear;
   const periodic = officialDue
     ? {
         ...calendarWindow(Number(officialDue.slice(0, 4)), Number(officialDue.slice(5, 7))),
         due: officialDue,
         official: true,
       }
-    : annual && window
-      ? { due: window.ends, opens: window.opens, starts: window.starts, official: false }
-      : null;
+    : month != null && latest?.result === 'passed'
+      ? estimatedAfterApproval(vehicle.year, month, initial?.date ?? latest.date)
+      : month != null && inspectionIntervalYears(vehicle.year, upcomingPlateYear) === 1
+        ? monthPeriod(upcomingPlateYear, month)
+        : null;
 
   let followUp: {
     initialId: string; type: 'partial' | 'full' | 'unknown';
@@ -105,7 +123,7 @@ export function inspectionStatus(
       remaining: deadline == null ? null : (Date.parse(deadline) - Date.parse(today)) / DAY_MS,
     };
   }
-  return { today, month, periodic, followUp, latest };
+  return { today, month, intervalYears, periodic, followUp, latest };
 }
 
 export type InspectionNotice = { date: Date; title: string; body: string };

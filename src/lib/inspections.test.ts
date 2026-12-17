@@ -1,6 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 import type { InspectionRecord } from '../types';
-import { buildInspection, inspectionDay, inspectionMonth, inspectionNotices, inspectionStatus } from './inspections';
+import { buildInspection, inspectionDay, inspectionIntervalYears, inspectionMonth, inspectionNotices, inspectionStatus } from './inspections';
 
 const oldCar = { plate: 'BCD120', year: 2019 };
 const base: InspectionRecord = {
@@ -37,6 +37,42 @@ describe('convocatoria por placa', () => {
     const approved: InspectionRecord = { ...base, date: '2026-09-10', result: 'passed' };
     expect(inspectionStatus(oldCar, [approved], new Date('2026-10-04T16:00:00Z')).periodic?.due)
       .toBe('2027-10-31');
+  });
+
+  test('artículo 30: dos años hasta cinco años modelo inclusive, anual a partir de seis', () => {
+    expect(inspectionIntervalYears(2021, 2026)).toBe(2);
+    expect(inspectionIntervalYears(2020, 2026)).toBe(1);
+  });
+
+  test('programa avisos en el año bienal, no en el siguiente, si ya hay una aprobación', () => {
+    const model = { ...oldCar, year: 2024 };
+    const approved: InspectionRecord = { ...base, date: '2026-09-15', result: 'passed' };
+    const now = new Date('2026-09-20T16:00:00Z');
+    expect(inspectionStatus(model, [approved], now).periodic?.due).toBe('2028-10-31');
+    expect(inspectionNotices(model, [approved], now).map((notice) => notice.date.toISOString()))
+      .toEqual(['2028-09-01T15:00:00.000Z', '2028-10-01T15:00:00.000Z']);
+  });
+
+  test('si se adelanta enero a diciembre, el bienio se cuenta desde la convocatoria de enero', () => {
+    const car = { plate: 'BCD121', year: 2024 };
+    const approved: InspectionRecord = { ...base, plate: car.plate, date: '2026-12-15', result: 'passed' };
+    expect(inspectionStatus(car, [approved], new Date('2026-12-17T16:00:00Z')).periodic?.due).toBe('2029-01-31');
+  });
+
+  test('al entrar a la regla anual da un aviso conservador, sin acortar la vigencia anotada', () => {
+    const atBoundary = { ...oldCar, year: 2021 };
+    const approved: InspectionRecord = { ...base, result: 'passed' };
+    const now = new Date('2027-02-15T16:00:00Z');
+    expect(inspectionStatus(atBoundary, [approved], now).periodic).toMatchObject({ due: '2027-10-31', official: false });
+    expect(inspectionStatus(atBoundary, [{ ...approved, officialDate: '2028-10-31' }], now).periodic)
+      .toMatchObject({ due: '2028-10-31', official: true });
+  });
+
+  test('no mueve una fecha estimada pasada hacia adelante sin una nueva aprobación', () => {
+    const approved: InspectionRecord = { ...base, result: 'passed' };
+    const now = new Date('2028-11-15T16:00:00Z');
+    expect(inspectionStatus(oldCar, [approved], now).periodic?.due).toBe('2027-10-31');
+    expect(inspectionNotices(oldCar, [approved], now)).toEqual([]);
   });
 
   test('usa la vigencia anotada y no inventa el año de renovación de un vehículo nuevo', () => {
