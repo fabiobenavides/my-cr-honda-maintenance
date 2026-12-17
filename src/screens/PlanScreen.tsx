@@ -10,7 +10,8 @@ import { useApp } from '../context/AppContext';
 import { getPlan } from '../data/faco-honda';
 import { HONDA_EXTRA_LABEL, hondaExtrasAtKm } from '../data/honda-manual';
 import { inspectionMonthLabel, inspectionStatus } from '../lib/inspections';
-import { formatDate, formatIsoDate, formatKm } from '../lib/format';
+import { marchamoCoverageYear, marchamoRecordForYear } from '../lib/marchamo';
+import { costaRicaDay, formatDate, formatIsoDate, formatKm } from '../lib/format';
 import {
   applyTimeLimits,
   effectiveDueDate,
@@ -29,7 +30,7 @@ type Props = CompositeScreenProps<
 >;
 
 export default function PlanScreen({ navigation }: Props) {
-  const { vehicle, history, updateService, inspections } = useApp();
+  const { vehicle, history, updateService, inspections, marchamos } = useApp();
   const [inspectionNow] = useState(() => new Date());
   const [pendingError, setPendingError] = useState<string>();
   if (!vehicle) return null;
@@ -45,6 +46,8 @@ export default function PlanScreen({ navigation }: Props) {
   const upcoming = applyTimeLimits(byKm, reminders, plan, vehicle);
   const next = upcoming[0];
   const inspection = inspectionStatus(vehicle, inspections ?? [], inspectionNow);
+  const marchamoYear = marchamoCoverageYear(costaRicaDay(inspectionNow));
+  const marchamo = marchamoRecordForYear(marchamos ?? [], marchamoYear, vehicle.plate);
   const pendingTasks = plan ? pendingTasksFromHistory(history, plan, vehicle) : [];
 
   async function markPendingDone(recordId: string, taskId: string) {
@@ -112,6 +115,16 @@ export default function PlanScreen({ navigation }: Props) {
           </Text>
           <View style={{ marginTop: spacing.sm }}>
             <SecondaryButton label="Ver inspección vehicular" onPress={() => navigation.navigate('Inspeccion')} />
+          </View>
+        </Card>
+
+        <Card style={styles.card}>
+          <Text style={styles.pendingTask}>Marchamo {marchamoYear}</Text>
+          <Text style={styles.serviceDate}>
+            {marchamos == null ? 'Historial no disponible.' : marchamo ? 'Pago registrado.' : 'Sin pago registrado.'}
+          </Text>
+          <View style={{ marginTop: spacing.sm }}>
+            <SecondaryButton label="Ver marchamo" onPress={() => navigation.navigate('Marchamo')} />
           </View>
         </Card>
 

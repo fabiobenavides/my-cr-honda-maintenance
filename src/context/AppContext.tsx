@@ -1,17 +1,20 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getPlan } from '../data/faco-honda';
 import { inspectionNotices, sortInspections } from '../lib/inspections';
+import { marchamoNotices, saveMarchamoInList } from '../lib/marchamo';
 import { scheduleNextServiceReminder } from '../lib/notifications';
 import { applyTimeLimits, timeReminders, upcomingServices } from '../lib/schedule';
 import { deleteRemovedPhotos, deleteServicePhoto } from '../lib/photos';
 import { sortRepairs } from '../lib/repairs';
 import { createServiceHistoryWriter, type ServiceUpdate } from '../lib/service-history';
-import { loadHistory, loadInspections, loadRepairs, loadVehicle, saveHistory, saveInspections, saveRepairs, saveVehicle } from '../lib/storage';
-import type { InspectionRecord, RepairRecord, ServiceRecord, Vehicle } from '../types';
+import { loadHistory, loadInspections, loadMarchamos, loadRepairs, loadVehicle, saveHistory, saveInspections, saveMarchamos, saveRepairs, saveVehicle } from '../lib/storage';
+import type { InspectionRecord, MarchamoRecord, RepairRecord, ServiceRecord, Vehicle } from '../types';
 
 type AppContextValue = {
   ready: boolean;
   inspections: InspectionRecord[] | null;
+  marchamos: MarchamoRecord[] | null;
+  saveMarchamo: (record: MarchamoRecord) => Promise<void>;
   addInspection: (record: InspectionRecord) => Promise<void>;
   vehicle: Vehicle | null;
   history: ServiceRecord[];
@@ -32,6 +35,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [inspections, setInspections] = useState<InspectionRecord[] | null>(null);
   const inspectionRecords = useRef<InspectionRecord[] | null>(null);
   const inspectionWrites = useRef<Promise<void>>(Promise.resolve());
+  const [marchamos, setMarchamos] = useState<MarchamoRecord[] | null>(null);
+  const marchamoRecords = useRef<MarchamoRecord[] | null>(null);
+  const marchamoWrites = useRef<Promise<void>>(Promise.resolve());
   const reminderWrites = useRef<Promise<void>>(Promise.resolve());
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
   const [history, setHistory] = useState<ServiceRecord[]>([]);
@@ -44,16 +50,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     (async () => {
       try {
-        const [storedVehicle, storedHistory, storedRepairs, storedInspections] = await Promise.all([
+        const [storedVehicle, storedHistory, storedRepairs, storedInspections, storedMarchamos] = await Promise.all([
           loadVehicle(),
           loadHistory(),
           loadRepairs(),
           loadInspections().then(sortInspections).catch(() => null),
+          loadMarchamos().catch(() => null),
         ]);
         if (cancelled) return;
         setVehicle(storedVehicle);
         inspectionRecords.current = storedInspections;
         setInspections(storedInspections);
+        marchamoRecords.current = storedMarchamos;
+        setMarchamos(storedMarchamos);
         serviceHistory.initialize(storedHistory);
         setRepairs(sortRepairs(storedRepairs));
       } catch {
@@ -70,7 +79,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [serviceHistory]);
 
-  const refreshReminder = useCallback(async (nextVehicle: Vehicle | null, nextHistory: ServiceRecord[], nextInspections: InspectionRecord[] | null) => {
+  const refreshReminder = useCallback(async (nextVehicle: Vehicle | null, nextHistory: ServiceRecord[], nextInspections: InspectionRecord[] | null, nextMarchamos: MarchamoRecord[] | null) => {
     if (!nextVehicle) {
       await scheduleNextServiceReminder(undefined);
       return;
@@ -84,18 +93,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
     const reminders = timeReminders(nextVehicle, nextHistory, { upcoming: byKm, plan });
     const next = applyTimeLimits(byKm, reminders, plan, nextVehicle)[0];
-    const notices = nextInspections == null ? [] : inspectionNotices(nextVehicle, nextInspections, new Date());
+    const now = new Date();
+    const notices = [
+      ...(nextInspections == null ? [] : inspectionNotices(nextVehicle, nextInspections, now)),
+      ...(nextMarchamos == null ? [] : marchamoNotices(nextMarchamos, now, nextVehicle.plate)),
+    ];
     await scheduleNextServiceReminder(next, reminders, notices);
   }, []);
 
   useEffect(() => {
     if (!ready) return;
     reminderWrites.current = reminderWrites.current
-      .then(() => refreshReminder(vehicle, history, inspections))
+      .then(() => refreshReminder(vehicle, history, inspections, marchamos))
       .catch(() => {
         // Las notificaciones pueden fallar en web o si el usuario deniega el permiso.
       });
-  }, [ready, vehicle, history, inspections, refreshReminder]);
+  }, [ready, vehicle, history, inspections, marchamos, refreshReminder]);
 
   const addInspection = useCallback((record: InspectionRecord) => {
     const saved = inspectionWrites.current.then(async () => {
@@ -107,6 +120,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setInspections(next);
     });
     inspectionWrites.current = saved.catch(() => {});
+    return saved;
+  }, []);
+
+  const saveMarchamo = useCallback((record: MarchamoRecord) => {
+    const saved = marchamoWrites.current.then(async () => {
+      const current = marchamoRecords.current;
+      if (!current) throw new Error('No pudimos abrir el historial de marchamos.');
+      const next = saveMarchamoInList(current, record);
+      await saveMarchamos(next);
+      marchamoRecords.current = next;
+      setMarchamos(next);
+    });
+    marchamoWrites.current = saved.catch(() => {});
     return saved;
   }, []);
 
@@ -142,6 +168,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ready,
       inspections,
       addInspection,
+      marchamos,
+      saveMarchamo,
       vehicle,
       history,
       repairs,
@@ -152,7 +180,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       addRepair,
       deleteRepair,
     }),
-    [ready, vehicle, history, repairs, inspections, addInspection, saveVehicleData, addService, updateService, deleteService, addRepair, deleteRepair],
+    [ready, vehicle, history, repairs, inspections, addInspection, marchamos, saveMarchamo, saveVehicleData, addService, updateService, deleteService, addRepair, deleteRepair],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

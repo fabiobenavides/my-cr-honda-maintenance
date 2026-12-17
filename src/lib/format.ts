@@ -66,3 +66,12 @@ export function isoToDisplay(isoDate: string): string {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   return `${day}/${month}/${date.getFullYear()}`;
 }
+
+const cr = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Costa_Rica', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+
+export function costaRicaDay(now: Date): string {
+  const parts = cr.formatToParts(now);
+  return ['year', 'month', 'day'].map((key) => parts.find((p) => p.type === key)?.value).join('-');
+}

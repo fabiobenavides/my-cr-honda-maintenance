@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { InspectionRecord, RepairRecord, ServiceRecord, Vehicle } from '../types';
+import type { InspectionRecord, MarchamoRecord, RepairRecord, ServiceRecord, Vehicle } from '../types';
 
 const VEHICLE_KEY = '@my-car-maintenance/vehicle';
 const HISTORY_KEY = '@my-car-maintenance/history';
@@ -80,4 +80,18 @@ export async function loadInspections(): Promise<InspectionRecord[]> {
 
 export async function saveInspections(records: InspectionRecord[]): Promise<void> {
   await AsyncStorage.setItem(INSPECTIONS_KEY, JSON.stringify(records));
+}
+
+const MARCHAMO_KEY = '@my-car-maintenance/marchamos';
+
+export async function loadMarchamos(): Promise<MarchamoRecord[]> {
+  const raw = await AsyncStorage.getItem(MARCHAMO_KEY);
+  if (!raw) return [];
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed)) throw new Error('Historial de marchamos inválido.');
+  return parsed as MarchamoRecord[];
+}
+
+export async function saveMarchamos(records: MarchamoRecord[]): Promise<void> {
+  await AsyncStorage.setItem(MARCHAMO_KEY, JSON.stringify(records));
 }

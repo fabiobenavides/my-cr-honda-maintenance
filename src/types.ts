@@ -89,3 +89,16 @@ export interface InspectionRecord {
   /** Placa normalizada en la fecha del registro. */
   plate?: string;
 }
+
+export interface MarchamoRecord {
+  id: string;
+  /** Año de vigencia del recibo, no necesariamente el año del pago. */
+  coverageYear: number;
+  date: string;
+  cost: number;
+  /** Lectura histórica opcional; no se aplica al odómetro. */
+  km?: number;
+  plate?: string;
+}
+
+export type LocalNotice = { date: Date; title: string; body: string };

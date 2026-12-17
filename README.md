@@ -146,3 +146,7 @@ Podés guardar el resultado, el costo en colones, faltas leves/graves/peligrosas
 Los datos y las fotos se guardan en el dispositivo. Android/iOS pueden avisar a las 9 a. m. de Costa Rica el primer día del mes en que se puede adelantar la inspección y el primer día del mes correspondiente, si se permiten las notificaciones; en web se muestra el estado en el Plan y en la pantalla de inspección.
 
 Referencias: [preguntas frecuentes de DEKRA](https://www.dekra.cr/es/preguntas-frecuentes/), [Ley de Tránsito (artículo 30)](https://sinalevi.go.cr/ResultadosNormativa/Informacion?param1=73504&param2=151475&param3=1), [publicación de COSEVI con la referencia de 30 días](https://www.csv.go.cr/documents/20126/6361202/3116-22%2Bextra%2B.pdf#page=7).
+
+### Marchamo (Costa Rica)
+
+En **Plan → Ver marchamo** se guarda el año de vigencia, fecha del pago, monto en colones y kilometraje opcional. Un pago de fin de año corresponde al permiso del año siguiente (por ejemplo, diciembre de 2026 → marchamo 2027, según [Hacienda](https://www.hacienda.go.cr/docs/CP59-2026IMPUESTO_A_LA_PROPIEDAD_DE_VEHICULOS.pdf)). El historial es local y editable, con un registro por vehículo y año; el kilometraje no cambia el odómetro ni el calendario de mantenimiento. Con notificaciones habilitadas, la app programa un aviso local de diciembre si aún no anotaste el pago de ese año de vigencia. No efectúa pagos ni consulta al INS.

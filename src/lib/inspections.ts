@@ -1,16 +1,9 @@
-import type { InspectionRecord, Vehicle } from '../types';
-import { formatIsoDate, parseFlexibleDate } from './format';
+import type { InspectionRecord, LocalNotice, Vehicle } from '../types';
+import { costaRicaDay as inspectionDay, formatIsoDate, parseFlexibleDate } from './format';
 import { normalizePlate } from './plate';
 
 const DAY_MS = 86_400_000;
-const cr = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'America/Costa_Rica', year: 'numeric', month: '2-digit', day: '2-digit',
-});
-
-export function inspectionDay(now: Date): string {
-  const parts = cr.formatToParts(now);
-  return ['year', 'month', 'day'].map((key) => parts.find((p) => p.type === key)?.value).join('-');
-}
+export { costaRicaDay as inspectionDay } from './format';
 
 function shiftDay(day: string, offset: number): string {
   return new Date(Date.parse(day) + offset * DAY_MS).toISOString().slice(0, 10);
@@ -126,13 +119,11 @@ export function inspectionStatus(
   return { today, month, intervalYears, periodic, followUp, latest };
 }
 
-export type InspectionNotice = { date: Date; title: string; body: string };
-
 export function inspectionNotices(
   vehicle: Pick<Vehicle, 'plate' | 'year'>, records: InspectionRecord[], now: Date,
-): InspectionNotice[] {
+): LocalNotice[] {
   const { periodic, followUp } = inspectionStatus(vehicle, records, now);
-  const result: InspectionNotice[] = [];
+  const result: LocalNotice[] = [];
   const add = (day: string, title: string, body: string) => {
     const date = new Date(day + 'T15:00:00Z'); // 9 a. m. en Costa Rica.
     if (date.getTime() > now.getTime() + 5000) result.push({ date, title, body });
