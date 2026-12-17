@@ -19,9 +19,18 @@ describe('convocatoria por placa', () => {
     const now = new Date('2026-12-01T04:30:00Z');
     expect(inspectionDay(now)).toBe('2026-11-30');
     const car = { ...oldCar, plate: 'A01' };
-    expect(inspectionStatus(car, [], now).periodic).toEqual({ official: false, opens: '2026-12-01', due: '2027-01-31' });
+    expect(inspectionStatus(car, [], now).periodic).toEqual({ official: false, opens: '2026-12-01', starts: '2027-01-01', due: '2027-01-31' });
     expect(inspectionNotices(car, [], now).map((r) => r.date.toISOString()))
-      .toEqual(['2026-12-01T15:00:00.000Z', '2027-01-24T15:00:00.000Z']);
+      .toEqual(['2026-12-01T15:00:00.000Z', '2027-01-01T15:00:00.000Z']);
+  });
+
+  test('una fecha oficial a mitad de mes no cambia el primer día de los avisos', () => {
+    const record: InspectionRecord = { ...base, result: 'passed', date: '2026-03-10', officialDate: '2027-03-15' };
+    const notices = inspectionNotices(oldCar, [record], new Date('2027-01-31T18:00:00Z'));
+    expect(notices.map((notice) => notice.date.toISOString())).toEqual(['2027-02-01T15:00:00.000Z', '2027-03-01T15:00:00.000Z']);
+    expect(notices.map((notice) => notice.title)).toEqual(['Ya podés adelantar la inspección', 'Este mes te toca la inspección']);
+    expect(inspectionNotices(oldCar, [record], new Date('2027-02-15T18:00:00Z')).map((notice) => notice.date.toISOString()))
+      .toEqual(['2027-03-01T15:00:00.000Z']);
   });
 
   test('una aprobación anual sin fecha en la convocatoria apunta a la del año siguiente', () => {

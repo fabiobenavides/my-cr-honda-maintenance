@@ -26,11 +26,18 @@ export function inspectionMonthLabel(month: number): string {
     .format(new Date(Date.UTC(2026, month - 1, 1)));
 }
 
+function calendarWindow(year: number, month: number) {
+  return {
+    opens: new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 10),
+    starts: new Date(Date.UTC(year, month - 1, 1)).toISOString().slice(0, 10),
+  };
+}
+
 function plateWindow(month: number, day: string) {
   let year = Number(day.slice(0, 4));
   if (Number(day.slice(5, 7)) > month) year++;
   return {
-    opens: new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 10),
+    ...calendarWindow(year, month),
     ends: new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10),
   };
 }
@@ -64,10 +71,15 @@ export function inspectionStatus(
   if (annual && month != null && window && recentlyApprovedWithoutDate && latest.date >= window.opens) {
     window = plateWindow(month, shiftDay(window.ends, 1));
   }
-  const periodic = latest?.result === 'passed' && latest.officialDate
-    ? { due: latest.officialDate, opens: shiftDay(latest.officialDate, -30), official: true }
+  const officialDue = latest?.result === 'passed' ? latest.officialDate : undefined;
+  const periodic = officialDue
+    ? {
+        ...calendarWindow(Number(officialDue.slice(0, 4)), Number(officialDue.slice(5, 7))),
+        due: officialDue,
+        official: true,
+      }
     : annual && window
-      ? { due: window.ends, opens: window.opens, official: false }
+      ? { due: window.ends, opens: window.opens, starts: window.starts, official: false }
       : null;
 
   let followUp: {
@@ -116,12 +128,14 @@ export function inspectionNotices(
         followUp.official ? 'Consultá la fecha de tu informe.' : 'Plazo estimado. Confirmá la fecha que indica el informe.');
     }
   } else if (periodic) {
-    const title = 'Inspección técnica vehicular';
-    const body = periodic.official
+    const monthLabel = inspectionMonthLabel(Number(periodic.starts.slice(5, 7)));
+    const note = periodic.official
       ? 'Vigencia anotada: ' + formatIsoDate(periodic.due) + '.'
-      : 'Revisá la convocatoria por placa y confirmá la vigencia en tu tarjeta.';
-    add(periodic.opens, title, body);
-    add(shiftDay(periodic.due, -7), title, body);
+      : 'Confirmá el vencimiento en tu tarjeta.';
+    add(periodic.opens, 'Ya podés adelantar la inspección',
+      'Tu mes de inspección es ' + monthLabel + '. Ya empezó el mes para adelantarla. ' + note);
+    add(periodic.starts, 'Este mes te toca la inspección',
+      'Ya empezó ' + monthLabel + ', tu mes de inspección vehicular. ' + note);
   }
   return result;
 }

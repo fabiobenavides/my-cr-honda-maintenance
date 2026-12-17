@@ -53,6 +53,12 @@ export default function InspeccionScreen() {
               Confirmá el vencimiento en tu tarjeta de inspección.
             </Text>
           )}
+          {periodic && !followUp && periodic.due >= inspectionDay(now) ? (
+            <Text style={styles.text}>
+              Podés adelantarla desde el {formatIsoDate(periodic.opens)}.{' '}
+              Tu mes empieza el {formatIsoDate(periodic.starts)}.
+            </Text>
+          ) : null}
           <Text style={styles.hint}>
             {Platform.OS === 'web'
               ? 'En web los avisos se muestran aquí. Las notificaciones locales son para Android y iPhone.'

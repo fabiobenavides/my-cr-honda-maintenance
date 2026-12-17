@@ -143,6 +143,6 @@ Desde **Plan → Ver inspección vehicular** se muestra la convocatoria por el �
 
 Podés guardar el resultado, el costo en colones, faltas leves/graves/peligrosas y una foto del informe. Las reinspecciones y nuevas inspecciones completas quedan enlazadas al registro inicial. La fecha del informe prevalece sobre la referencia de 30 días naturales mostrada para un solo defecto grave o peligroso; una reinspección fallida no reinicia el conteo. Con dos o más defectos graves o peligrosos se indica una inspección completa, no una reinspección parcial. El aviso no acredita vigencia, prórroga ni permiso para circular. Confirmá el trámite y el vencimiento en el informe.
 
-Los datos y las fotos se guardan en el dispositivo. Android/iOS pueden programar avisos si se permite la notificación; en web se muestra el estado en el Plan y en la pantalla de inspección.
+Los datos y las fotos se guardan en el dispositivo. Android/iOS pueden avisar a las 9 a. m. de Costa Rica el primer día del mes en que se puede adelantar la inspección y el primer día del mes correspondiente, si se permiten las notificaciones; en web se muestra el estado en el Plan y en la pantalla de inspección.
 
 Referencias: [preguntas frecuentes de DEKRA](https://www.dekra.cr/es/preguntas-frecuentes/), [Ley de Tránsito (artículo 30)](https://sinalevi.go.cr/ResultadosNormativa/Informacion?param1=73504&param2=151475&param3=1), [publicación de COSEVI con la referencia de 30 días](https://www.csv.go.cr/documents/20126/6361202/3116-22%2Bextra%2B.pdf#page=7).
