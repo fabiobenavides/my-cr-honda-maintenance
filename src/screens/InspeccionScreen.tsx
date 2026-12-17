@@ -6,7 +6,7 @@ import {
 import { PhotoViewer } from '../components/PhotoViewer';
 import { Badge, Card, ErrorText, FieldLabel, PrimaryButton, SecondaryButton } from '../components/ui';
 import { useApp } from '../context/AppContext';
-import { formatColon, formatIsoDate, isoToDisplay } from '../lib/format';
+import { formatColon, formatIsoDate, formatKm, isoToDisplay } from '../lib/format';
 import { buildInspection, inspectionDay, inspectionMonthLabel, inspectionStatus } from '../lib/inspections';
 import { deletePhoto, persistPhoto } from '../lib/photos';
 import { saveServiceWithDraftPhotos, type ServicePhotoDraft } from '../lib/service-photo-draft';
@@ -122,6 +122,7 @@ export default function InspeccionScreen() {
                 <Badge label={record.result === 'passed' ? 'Pasó' : 'No pasó'} tone={record.result === 'passed' ? 'green' : 'red'} />
               </View>
               <Text style={styles.hint}>{formatIsoDate(record.date)} · {formatColon(record.cost)}{record.plate ? ' · ' + record.plate : ''}</Text>
+              {record.km != null ? <Text style={styles.hint}>Kilometraje: {formatKm(record.km)}</Text> : null}
               {original ? <Text style={styles.hint}>Inspección original: {formatIsoDate(original.date)}</Text> : null}
               {record.officialDate ? (
                 <Text style={styles.hint}>
@@ -155,6 +156,7 @@ function InspectionForm({ vehicle, type, initial, save, onCancel }: {
 }) {
   const [date, setDate] = useState(() => isoToDisplay(inspectionDay(new Date())));
   const [cost, setCost] = useState('');
+  const [km, setKm] = useState('');
   const [result, setResult] = useState<InspectionRecord['result']>();
   const [officialDate, setOfficialDate] = useState('');
   const [defects, setDefects] = useState<InspectionRecord['defects']>([]);
@@ -194,7 +196,7 @@ function InspectionForm({ vehicle, type, initial, save, onCancel }: {
     const now = new Date();
     const id = now.getTime() + '-' + Math.random().toString(36).slice(2, 10);
     const { record, errors: validation } = buildInspection({
-      date, cost, result, officialDate, defects, type, initialId: initial?.id, plate: vehicle.plate,
+      date, cost, km, result, officialDate, defects, type, initialId: initial?.id, plate: vehicle.plate,
     }, now, id);
     if (initial && record && record.date < initial.date) validation.date = 'Debe ser igual o posterior a la inspección original.';
     setErrors(validation);
@@ -225,6 +227,10 @@ function InspectionForm({ vehicle, type, initial, save, onCancel }: {
       <FieldLabel>Monto pagado (₡)</FieldLabel>
       <TextInput accessibilityLabel="Monto pagado" style={styles.input} value={cost} onChangeText={setCost} keyboardType="decimal-pad" placeholder="0" />
       <ErrorText message={errors.cost} />
+      <FieldLabel>Kilometraje (opcional)</FieldLabel>
+      <TextInput accessibilityLabel="Kilometraje de la inspección" style={styles.input} value={km} onChangeText={setKm} keyboardType="number-pad" />
+      <Text style={styles.hint}>Las lecturas coherentes se usan para estimar el próximo mantenimiento.</Text>
+      <ErrorText message={errors.km} />
       <FieldLabel>Resultado</FieldLabel>
       <View style={styles.row}>
         <Choice label="Pasó" selected={result === 'passed'} onPress={() => { if (result !== 'passed') setOfficialDate(''); setResult('passed'); }} />

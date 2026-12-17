@@ -8,6 +8,7 @@ import {
 import { TIME_RULES, type TimeRule } from '../data/honda-manual';
 import type { ServiceRecord, Vehicle } from '../types';
 import { parseIsoDate } from './format';
+import { AVERAGE_MONTH_DAYS, mileageProjection } from './odometer';
 
 export const INTERVAL_A_KM = 5_000;
 export const INTERVAL_B_KM = 20_000;
@@ -105,7 +106,7 @@ export function estimateDate(
     return new Date(from.getTime());
   }
   const months = (targetKm - currentKm) / kmPerMonth;
-  const msPerMonth = (365.25 / 12) * 24 * 60 * 60 * 1000;
+  const msPerMonth = AVERAGE_MONTH_DAYS * 24 * 60 * 60 * 1000;
   return new Date(from.getTime() + months * msPerMonth);
 }
 
@@ -116,6 +117,7 @@ export function upcomingServices(
     completedKms?: number[];
     kmPerMonth?: number;
     from?: Date;
+    trackedFromKm?: number;
     plan?: MaintenancePlan;
   } = {},
 ): UpcomingService[] {
@@ -126,6 +128,16 @@ export function upcomingServices(
   const results: UpcomingService[] = [];
 
   let km = nextServiceKm(currentKm, [], intervalKm);
+  // Si el odómetro pasó un umbral nuevo sin registrar un servicio posterior,
+  // mostrá el último umbral cruzado como pendiente en vez de saltarlo.
+  const lastMilestone = Math.floor(currentKm / intervalKm) * intervalKm;
+  if (
+    options.trackedFromKm != null &&
+    lastMilestone >= Math.max(intervalKm, options.trackedFromKm) &&
+    ![...completed].some((doneKm) => doneKm >= lastMilestone)
+  ) {
+    km = lastMilestone;
+  }
   const safetyLimit = currentKm + intervalKm * (count + completed.size + 50);
 
   while (results.length < count && km <= safetyLimit) {
@@ -137,9 +149,11 @@ export function upcomingServices(
           code: service.code,
           includesRadiator: service.includesRadiator,
           estimatedDate:
-            options.kmPerMonth == null
-              ? null
-              : estimateDate(currentKm, km, options.kmPerMonth, options.from),
+            options.trackedFromKm != null && km <= currentKm
+              ? options.from ?? new Date()
+              : options.kmPerMonth == null
+                ? null
+                : estimateDate(currentKm, km, options.kmPerMonth, options.from),
           isNext: results.length === 0,
         });
       }
@@ -377,4 +391,15 @@ export function effectiveDueDate(service: UpcomingService): Date | null {
   );
   if (candidates.length === 0) return null;
   return candidates.reduce((min, date) => (date.getTime() < min.getTime() ? date : min));
+}
+
+/** Fuente común para el Plan y las notificaciones locales. */
+export function vehicleSchedule(vehicle: Vehicle, history: ServiceRecord[], plan: MaintenancePlan = FACO_HONDA_PLAN) {
+  const byKm = upcomingServices(vehicle.currentKm, {
+    ...mileageProjection(vehicle),
+    completedKms: history.map((record) => record.km),
+    plan,
+  });
+  const reminders = timeReminders(vehicle, history, { upcoming: byKm, plan });
+  return { reminders, upcoming: applyTimeLimits(byKm, reminders, plan, vehicle) };
 }

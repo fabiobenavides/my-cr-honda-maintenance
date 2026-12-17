@@ -1,5 +1,6 @@
 import type { InspectionRecord, LocalNotice, Vehicle } from '../types';
 import { costaRicaDay as inspectionDay, formatIsoDate, parseFlexibleDate } from './format';
+import { parseOptionalOdometerKm } from './odometer';
 import { normalizePlate } from './plate';
 
 const DAY_MS = 86_400_000;
@@ -150,7 +151,7 @@ export function inspectionNotices(
 }
 
 type InspectionInput = {
-  date: string; cost: string; result?: InspectionRecord['result']; type: InspectionRecord['type'];
+  date: string; cost: string; km?: string; result?: InspectionRecord['result']; type: InspectionRecord['type'];
   officialDate: string; defects: InspectionRecord['defects']; initialId?: string; plate?: string;
 };
 
@@ -163,6 +164,8 @@ export function buildInspection(input: InspectionInput, now: Date, id: string) {
   if (!/^\d+(\.\d{1,2})?$/.test(costText) || !Number.isSafeInteger(Math.round(cost * 100))) {
     errors.cost = 'Ingresá el monto en colones sin separadores de miles (0 si no pagaste).';
   }
+  const km = parseOptionalOdometerKm(input.km ?? '');
+  if (km === null) errors.km = 'Ingresá kilómetros enteros sin separadores, o dejalo vacío.';
   if (!input.result) errors.result = 'Indicá si pasó o no pasó.';
   if (input.type !== 'initial' && !input.initialId) errors.save = 'No se encontró la inspección original.';
   const officialDate = parseFlexibleDate(input.officialDate);
@@ -172,7 +175,7 @@ export function buildInspection(input: InspectionInput, now: Date, id: string) {
   const defects = input.defects.map((defect) => ({ ...defect, description: defect.description.trim() }));
   if (defects.some((defect) => !defect.description)) errors.defects = 'Describí cada falta o quitá las filas vacías.';
   const record: InspectionRecord | null = Object.keys(errors).length || !date || !input.result ? null : {
-    id, date, cost, result: input.result, type: input.type, initialId: input.initialId,
+    id, date, cost, km: km ?? undefined, result: input.result, type: input.type, initialId: input.initialId,
     officialDate: officialDate ?? undefined, defects, plate: normalizePlate(input.plate ?? '') || undefined,
   };
   return { record, errors };

@@ -102,6 +102,7 @@ function MarchamoForm({ existing, plate, onClose, save }: {
       <ErrorText message={errors.cost} />
       <FieldLabel>Kilometraje (opcional)</FieldLabel>
       <TextInput accessibilityLabel="Kilometraje opcional" value={km} onChangeText={setKm} keyboardType="number-pad" style={styles.input} editable={!saving} />
+      <Text style={styles.hint}>Las lecturas coherentes se usan para estimar el próximo mantenimiento.</Text>
       <ErrorText message={errors.km} />
       <ErrorText message={errors.save} />
       <PrimaryButton label="Guardar pago" onPress={() => void submit()} loading={saving} />

@@ -10,6 +10,16 @@ export const HONDA_MODELS = [
 
 export type HondaModel = (typeof HONDA_MODELS)[number];
 
+export interface OdometerReading {
+  /** Día de Costa Rica (AAAA-MM-DD). */
+  date: string;
+  km: number;
+  /** Lectura previa: permite corregir una lectura manual del mismo día. */
+  minimumKm: number;
+  /** Solo para lecturas derivadas del historial; no se copian al odómetro manual. */
+  source?: 'inspection' | 'marchamo';
+}
+
 export interface Vehicle {
   brand: 'Honda';
   dealerId: 'faco';
@@ -17,7 +27,9 @@ export interface Vehicle {
   modelOther?: string;
   year: number;
   currentKm: number;
+  /** Promedio manual hasta tener dos fechas distintas. */
   avgKmPerMonth: number;
+  odometer?: { startingKm: number; readings: OdometerReading[] };
   updatedAt: string;
   /**
    * Cuándo se registró el carro en la app (ISO). Base para los recordatorios por
@@ -82,6 +94,7 @@ export interface InspectionRecord {
   initialId?: string;
   result: 'passed' | 'failed';
   cost: number;
+  km?: number;
   defects: { severity: InspectionSeverity; description: string }[];
   photoUris?: string[];
   /** Vigencia de aprobación o fecha indicada para el seguimiento, según el resultado. */
@@ -96,7 +109,7 @@ export interface MarchamoRecord {
   coverageYear: number;
   date: string;
   cost: number;
-  /** Lectura histórica opcional; no se aplica al odómetro. */
+  /** Lectura opcional del día del pago; puede aportar al plan. */
   km?: number;
   plate?: string;
 }

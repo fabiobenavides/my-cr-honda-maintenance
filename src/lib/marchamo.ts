@@ -1,5 +1,6 @@
 import type { LocalNotice, MarchamoRecord } from '../types';
 import { costaRicaDay, parseFlexibleDate } from './format';
+import { parseOptionalOdometerKm } from './odometer';
 import { normalizePlate } from './plate';
 
 export function marchamoCoverageYear(date: string): number {
@@ -66,14 +67,11 @@ export function buildMarchamo(
     errors.cost = 'Ingresá el monto en colones sin separadores de miles.';
   }
 
-  const kmText = fields.km.trim();
-  const km = kmText === '' ? undefined : Number(kmText);
-  if (km !== undefined && (!/^\d+$/.test(kmText) || !Number.isSafeInteger(km))) {
-    errors.km = 'Ingresá kilómetros enteros sin separadores, o dejalo vacío.';
-  }
+  const km = parseOptionalOdometerKm(fields.km);
+  if (km === null) errors.km = 'Ingresá kilómetros enteros sin separadores, o dejalo vacío.';
 
   const record: MarchamoRecord | null = !date || Object.keys(errors).length ? null : {
-    id, coverageYear, date, cost, km, plate: normalizePlate(plate ?? '') || undefined,
+    id, coverageYear, date, cost, km: km ?? undefined, plate: normalizePlate(plate ?? '') || undefined,
   };
   return { record, errors };
 }
