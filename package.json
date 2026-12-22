@@ -39,6 +39,9 @@
   },
   "private": true,
   "overrides": {
-    "minimatch": "^11.0.1"
+    "minimatch": "^11.0.1",
+    "simple-plist": {
+      "plist": "5.0.1"
+    }
   }
 }
