@@ -1,6 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 import type { InspectionRecord } from '../types';
-import { buildInspection, inspectionDay, inspectionIntervalYears, inspectionMonth, inspectionNotices, inspectionStatus } from './inspections';
+import { buildInspection, inspectionDay, inspectionIntervalYears, inspectionMonth, inspectionNotices, inspectionStatus, updateInspectionValidity } from './inspections';
 
 const oldCar = { plate: 'BCD120', year: 2019 };
 const base: InspectionRecord = {
@@ -133,4 +133,51 @@ test('valida fechas, costo y descripción, y conserva un monto con centavos', ()
   expect(buildInspection(input, now, 'a').record).toMatchObject({ date: '2026-10-31', cost: 7000.5 });
   expect(buildInspection({ ...input, date: '16/11/2026', cost: '', officialDate: '1/11/2026', defects: [{ severity: 'Leve', description: ' ' }] }, now, 'a').errors)
     .toMatchObject({ date: expect.any(String), cost: expect.any(String), officialDate: expect.any(String), defects: expect.any(String) });
+});
+
+describe('corregir vigencia de una aprobación guardada', () => {
+  const car = { plate: 'BCD121', year: 2021 };
+  const original: InspectionRecord = {
+    ...base, id: 'aprobada', date: '2026-12-20', plate: car.plate, result: 'passed',
+    km: 46000, photoUris: ['foto://informe'], defects: [],
+  };
+  const now = new Date('2026-12-24T16:00:00Z');
+
+  test('la fecha oficial corrige el año estimado y mueve los dos avisos sin duplicar el historial', () => {
+    const records = [original, base];
+    expect(inspectionStatus(car, records, now).periodic?.due).toBe('2028-01-31');
+    const updated = updateInspectionValidity(records, original.id, '31/01/2029');
+    expect(updated).toEqual([{ ...original, officialDate: '2029-01-31' }, base]);
+    expect(updated[1]).toBe(base);
+    expect(original.officialDate).toBeUndefined();
+    expect(inspectionStatus(car, updated, now).periodic).toEqual({
+      official: true, opens: '2028-12-01', starts: '2029-01-01', due: '2029-01-31',
+    });
+    expect(inspectionNotices(car, updated, now).map((notice) => notice.date.toISOString()))
+      .toEqual(['2028-12-01T15:00:00.000Z', '2029-01-01T15:00:00.000Z']);
+  });
+
+  test('permite corregir una fecha previamente anotada y quitarla para regresar a la estimación', () => {
+    const updated = updateInspectionValidity([{ ...original, officialDate: '2028-01-31' }], original.id, '2029-01-31');
+    expect(updated[0].officialDate).toBe('2029-01-31');
+    const cleared = updateInspectionValidity(updated, original.id, ' ');
+    expect(cleared[0].officialDate).toBeUndefined();
+    expect(inspectionStatus(car, cleared, now).periodic?.due).toBe('2028-01-31');
+  });
+
+  test('no permite fechas inválidas, anteriores al registro, ni modificar una inspección fallida o inexistente', () => {
+    for (const value of ['31/02/2029', '19/12/2026', '2029']) {
+      expect(() => updateInspectionValidity([original], original.id, value)).toThrow('fecha válida');
+    }
+    expect(() => updateInspectionValidity([original, base], base.id, '31/01/2029')).toThrow('aprobada');
+    expect(() => updateInspectionValidity([original], 'otro', '31/01/2029')).toThrow('aprobada');
+    expect(original.officialDate).toBeUndefined();
+  });
+
+  test('editar una aprobación antigua no sustituye una más reciente ni altera placas', () => {
+    const latest = { ...original, id: 'latest', date: '2029-01-20', officialDate: '2030-01-31' };
+    const updated = updateInspectionValidity([latest, original], original.id, '31/01/2029');
+    expect(inspectionStatus(car, updated, new Date('2029-02-01T16:00:00Z')).periodic?.due).toBe('2030-01-31');
+    expect(updated[0]).toBe(latest);
+  });
 });

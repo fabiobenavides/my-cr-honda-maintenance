@@ -58,6 +58,23 @@ export function sortInspections(records: InspectionRecord[]): InspectionRecord[]
   return records.slice().sort((a, b) => b.date.localeCompare(a.date));
 }
 
+/** Corrige únicamente la vigencia de una aprobación sin alterar su historial. */
+export function updateInspectionValidity(
+  records: InspectionRecord[], id: string, value: string,
+): InspectionRecord[] {
+  const record = records.find((item) => item.id === id);
+  if (!record || record.result !== 'passed') {
+    throw new Error('No encontramos una inspección aprobada para editar.');
+  }
+  const officialDate = parseFlexibleDate(value);
+  if (value.trim() && (!officialDate || officialDate < record.date)) {
+    throw new Error('Ingresá una fecha válida igual o posterior a la inspección.');
+  }
+  return records.map((item) => item.id === id
+    ? { ...item, officialDate: officialDate ?? undefined }
+    : item);
+}
+
 function sameVehicle(record: InspectionRecord, plate: string): boolean {
   const saved = record.plate ?? '';
   // Una placa agregada después admite registros que no tenían placa.
