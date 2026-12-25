@@ -41,6 +41,7 @@ export function createServiceHistoryWriter(
   }
 
   return {
+    flush: () => queue,
     initialize(initial: ServiceRecord[]) {
       records = initial;
       onSaved(initial);

@@ -93,6 +93,7 @@ export default function PlanScreen({ navigation }: Props) {
           </ScrollView>
         ) : null}
 
+        <SecondaryButton label="Exportar / importar respaldo" onPress={() => navigation.navigate('Respaldo')} />
         <OdometerCard vehicle={vehicle} save={addOdometerReading} />
 
         <Card style={styles.card}>

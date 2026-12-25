@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { ErrorText, FieldLabel, PrimaryButton } from '../components/ui';
+import { ErrorText, FieldLabel, PrimaryButton, SecondaryButton } from '../components/ui';
 import { useApp } from '../context/AppContext';
 import { confirm } from '../lib/confirm';
 import { MAX_PLATE_LENGTH, normalizePlate, validatePlate } from '../lib/plate';
@@ -327,6 +327,7 @@ export default function RegistrarCarroScreen({ navigation, route }: Props) {
           <ErrorText message={errors.photos} />
 
           <View style={styles.footer}>
+            {!editing ? <SecondaryButton label="Importar respaldo" onPress={() => navigation.navigate('Respaldo')} /> : null}
             <PrimaryButton
               label={editing ? 'Guardar cambios' : 'Ver mi plan de mantenimiento'}
               onPress={onSubmit}

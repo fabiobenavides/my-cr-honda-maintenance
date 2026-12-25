@@ -1,6 +1,7 @@
 export type RootStackParamList = {
   Registrar: { edit?: boolean } | undefined;
   Main: undefined;
+  Respaldo: undefined;
   Inspeccion: undefined;
   Marchamo: undefined;
   Detalle: {
