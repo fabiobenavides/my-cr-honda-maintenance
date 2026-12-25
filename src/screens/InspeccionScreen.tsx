@@ -6,7 +6,7 @@ import {
 import { PhotoViewer } from '../components/PhotoViewer';
 import { Badge, Card, ErrorText, FieldLabel, PrimaryButton, SecondaryButton } from '../components/ui';
 import { useApp } from '../context/AppContext';
-import { formatColon, formatIsoDate, formatKm, isoToDisplay } from '../lib/format';
+import { formatColon, formatIsoDate, formatKm, isoToDisplay, parseFlexibleDate } from '../lib/format';
 import { buildInspection, inspectionDay, inspectionMonthLabel, inspectionStatus } from '../lib/inspections';
 import { deletePhoto, persistPhoto } from '../lib/photos';
 import { saveServiceWithDraftPhotos, type ServicePhotoDraft } from '../lib/service-photo-draft';
@@ -20,7 +20,8 @@ const typeLabel: Record<InspectionRecord['type'], string> = {
 };
 
 export default function InspeccionScreen() {
-  const { vehicle, inspections, addInspection } = useApp();
+  const { vehicle, inspections, addInspection, editInspectionValidity } = useApp();
+  const [editingValidityId, setEditingValidityId] = useState<string>();
   const [form, setForm] = useState<{ type: InspectionRecord['type']; initialId?: string }>();
   const [fullPhoto, setFullPhoto] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
@@ -88,10 +89,10 @@ export default function InspeccionScreen() {
               </Text>
             ) : null}
             <Text style={styles.hint}>Usá la fecha y las indicaciones del informe. Este aviso no autoriza circular.</Text>
-            {!form && followUp.type !== 'full' ? (
+            {!form && !editingValidityId && followUp.type !== 'full' ? (
               <PrimaryButton label="Registrar reinspección" onPress={() => setForm({ type: 'partial', initialId: followUp.initialId })} />
             ) : null}
-            {!form ? (
+            {!form && !editingValidityId ? (
               <SecondaryButton label="Registrar nueva inspección completa" onPress={() => setForm({ type: 'full', initialId: followUp.initialId })} />
             ) : null}
           </Card>
@@ -109,7 +110,7 @@ export default function InspeccionScreen() {
               setForm(undefined);
             }}
           />
-        ) : !followUp ? <PrimaryButton label="Registrar inspección" onPress={() => setForm({ type: 'initial' })} /> : null}
+        ) : !followUp && !editingValidityId ? <PrimaryButton label="Registrar inspección" onPress={() => setForm({ type: 'initial' })} /> : null}
 
         <Text style={styles.title}>Historial de inspecciones</Text>
         {inspections.length === 0 ? <Text style={styles.hint}>Todavía no hay inspecciones registradas.</Text> : null}
@@ -130,6 +131,22 @@ export default function InspeccionScreen() {
                   {formatIsoDate(record.officialDate)}
                 </Text>
               ) : null}
+              {record.result === 'passed' && editingValidityId === record.id ? (
+                <ValidityEditor
+                  record={record}
+                  onCancel={() => setEditingValidityId(undefined)}
+                  save={async (value) => {
+                    await editInspectionValidity(record.id, value);
+                    setNow(new Date());
+                    setEditingValidityId(undefined);
+                  }}
+                />
+              ) : record.result === 'passed' && !form && !editingValidityId ? (
+                <>
+                  {!record.officialDate ? <Text style={styles.hint}>Vigencia oficial sin registrar.</Text> : null}
+                  <SecondaryButton label="Editar vigencia DEKRA" onPress={() => setEditingValidityId(record.id)} />
+                </>
+              ) : null}
               {record.defects.map((defect, index) => (
                 <Text key={index} style={styles.text}>{defect.severity}: {defect.description}</Text>
               ))}
@@ -144,6 +161,52 @@ export default function InspeccionScreen() {
       </ScrollView>
       <PhotoViewer uri={fullPhoto} onClose={() => setFullPhoto(null)} accessibilityLabel="Informe de inspección" />
     </KeyboardAvoidingView>
+  );
+}
+
+function ValidityEditor({ record, save, onCancel }: {
+  record: InspectionRecord;
+  save: (value: string) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [value, setValue] = useState(() => record.officialDate ? isoToDisplay(record.officialDate) : '');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const busy = useRef(false);
+
+  async function submit() {
+    if (busy.current) return;
+    const date = parseFlexibleDate(value);
+    if (value.trim() && (!date || date < record.date)) {
+      setError('Ingresá una fecha válida igual o posterior a la inspección.');
+      return;
+    }
+    setError('');
+    busy.current = true;
+    setLoading(true);
+    try {
+      await save(value);
+    } catch {
+      setError('No pudimos guardar la vigencia. Intentá de nuevo.');
+    } finally {
+      busy.current = false;
+      setLoading(false);
+    }
+  }
+
+  return (
+    <View style={styles.stack}>
+      <FieldLabel>Vencimiento según la tarjeta DEKRA</FieldLabel>
+      <TextInput accessibilityLabel="Vencimiento de la tarjeta DEKRA" style={styles.input}
+        value={value} onChangeText={setValue} placeholder="DD/MM/AAAA" editable={!loading} />
+      <Text style={styles.hint}>
+        Usá la fecha oficial. Los avisos se recalculan con esta fecha y no se modifica el resto de la inspección.
+        {' '}Si la dejás vacía, se usará la estimación por placa y año modelo.
+      </Text>
+      <ErrorText message={error} />
+      <PrimaryButton label="Guardar vigencia" onPress={() => void submit()} loading={loading} />
+      {!loading ? <SecondaryButton label="Cancelar" onPress={onCancel} /> : null}
+    </View>
   );
 }
 
@@ -242,6 +305,7 @@ function InspectionForm({ vehicle, type, initial, save, onCancel }: {
           <FieldLabel>{result === 'passed' ? 'Vencimiento de la tarjeta (opcional)' : 'Fecha límite del informe (opcional)'}</FieldLabel>
           <TextInput accessibilityLabel="Fecha indicada en el informe" style={styles.input} value={officialDate} onChangeText={setOfficialDate} placeholder="DD/MM/AAAA" />
           <ErrorText message={errors.officialDate} />
+          {result === 'passed' ? <Text style={styles.hint}>La fecha de la tarjeta tiene prioridad sobre la estimación y se puede corregir después en el historial.</Text> : null}
         </>
       ) : null}
       <FieldLabel>Faltas según el informe</FieldLabel>

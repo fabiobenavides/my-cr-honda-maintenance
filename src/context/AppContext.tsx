@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getPlan } from '../data/faco-honda';
-import { inspectionNotices, sortInspections } from '../lib/inspections';
+import { inspectionNotices, sortInspections, updateInspectionValidity } from '../lib/inspections';
 import { marchamoNotices, saveMarchamoInList } from '../lib/marchamo';
 import { scheduleNextServiceReminder } from '../lib/notifications';
 import { withDocumentMileage } from '../lib/document-mileage';
@@ -18,6 +18,7 @@ type AppContextValue = {
   marchamos: MarchamoRecord[] | null;
   saveMarchamo: (record: MarchamoRecord) => Promise<void>;
   addInspection: (record: InspectionRecord) => Promise<void>;
+  editInspectionValidity: (id: string, value: string) => Promise<void>;
   vehicle: Vehicle | null;
   /** Copia de lectura para el Plan: incluye documentos sin modificar el vehículo persistido. */
   mileageVehicle: Vehicle | null;
@@ -126,6 +127,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return saved;
   }, []);
 
+  const editInspectionValidity = useCallback((id: string, value: string) => {
+    const saved = inspectionWrites.current.then(async () => {
+      const current = inspectionRecords.current;
+      if (!current) throw new Error('No pudimos abrir el historial.');
+      const next = updateInspectionValidity(current, id, value);
+      await saveInspections(next);
+      inspectionRecords.current = next;
+      setInspections(next);
+    });
+    inspectionWrites.current = saved.catch(() => {});
+    return saved;
+  }, []);
+
   const saveMarchamo = useCallback((record: MarchamoRecord) => {
     const saved = marchamoWrites.current.then(async () => {
       const current = marchamoRecords.current;
@@ -180,6 +194,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ready,
       inspections,
       addInspection,
+      editInspectionValidity,
       marchamos,
       saveMarchamo,
       vehicle,
@@ -194,7 +209,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       addRepair,
       deleteRepair,
     }),
-    [ready, vehicle, mileageVehicle, addOdometerReading, history, repairs, inspections, addInspection, marchamos, saveMarchamo, saveVehicleData, addService, updateService, deleteService, addRepair, deleteRepair],
+    [ready, vehicle, mileageVehicle, addOdometerReading, history, repairs, inspections, addInspection, editInspectionValidity, marchamos, saveMarchamo, saveVehicleData, addService, updateService, deleteService, addRepair, deleteRepair],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
