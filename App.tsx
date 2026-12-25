@@ -12,6 +12,7 @@ import { rootNavigationKey } from './src/navigation/root';
 import type { MainTabParamList, RootStackParamList } from './src/navigation/types';
 import DetalleRevisionScreen from './src/screens/DetalleRevisionScreen';
 import MarchamoScreen from './src/screens/MarchamoScreen';
+import RespaldoScreen from './src/screens/RespaldoScreen';
 import InspeccionScreen from './src/screens/InspeccionScreen';
 import HistorialScreen from './src/screens/HistorialScreen';
 import PlanScreen from './src/screens/PlanScreen';
@@ -114,6 +115,7 @@ function RootNavigator() {
             options={{ headerShown: false, title: 'Registrar carro' }}
           />
         )}
+        <Stack.Screen name="Respaldo" component={RespaldoScreen} options={{ title: 'Respaldo de datos' }} />
       </Stack.Navigator>
     </NavigationContainer>
   );

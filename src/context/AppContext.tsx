@@ -1,19 +1,24 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getPlan } from '../data/faco-honda';
+import { type CarBackup } from '../lib/backup-model';
+import { readPortablePhoto, writePortablePhoto } from '../lib/backup-files';
+import { makePortableBackup, restorePortableBackup } from '../lib/backup-transfer';
 import { inspectionNotices, sortInspections, updateInspectionValidity } from '../lib/inspections';
 import { marchamoNotices, saveMarchamoInList } from '../lib/marchamo';
 import { scheduleNextServiceReminder } from '../lib/notifications';
 import { withDocumentMileage } from '../lib/document-mileage';
 import { InvalidOdometerReading, registerOdometerReading } from '../lib/odometer';
 import { vehicleSchedule } from '../lib/schedule';
-import { deleteRemovedPhotos, deleteServicePhoto } from '../lib/photos';
+import { deletePhoto, deleteRemovedPhotos, deleteServicePhoto } from '../lib/photos';
 import { sortRepairs } from '../lib/repairs';
 import { createServiceHistoryWriter, type ServiceUpdate } from '../lib/service-history';
-import { loadHistory, loadInspections, loadMarchamos, loadRepairs, loadVehicle, saveHistory, saveInspections, saveMarchamos, saveRepairs, saveVehicle } from '../lib/storage';
+import { loadBackupData, loadHistory, loadInspections, loadMarchamos, loadRepairs, loadVehicle, saveBackupData, saveHistory, saveInspections, saveMarchamos, saveRepairs, saveVehicle } from '../lib/storage';
 import type { InspectionRecord, MarchamoRecord, RepairRecord, ServiceRecord, Vehicle } from '../types';
 
 type AppContextValue = {
   ready: boolean;
+  exportBackup: (includePhotos?: boolean) => Promise<string>;
+  restoreBackup: (backup: CarBackup, confirmed: boolean) => Promise<boolean>;
   inspections: InspectionRecord[] | null;
   marchamos: MarchamoRecord[] | null;
   saveMarchamo: (record: MarchamoRecord) => Promise<void>;
@@ -189,9 +194,34 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const exportBackup = useCallback(async (includePhotos = true) => {
+    await Promise.all([inspectionWrites.current, marchamoWrites.current, serviceHistory.flush()]);
+    const data = await loadBackupData();
+    return makePortableBackup(data, readPortablePhoto, new Date(), includePhotos);
+  }, [serviceHistory]);
+
+  const restoreBackup = useCallback(async (backup: CarBackup, confirmed: boolean) => {
+    if (!confirmed) return false;
+    await Promise.all([inspectionWrites.current, marchamoWrites.current, serviceHistory.flush()]);
+    const restored = await restorePortableBackup(backup, confirmed, writePortablePhoto, deletePhoto, saveBackupData);
+    if (!restored) return false;
+    // Only publish state after all files and the atomic storage snapshot exist.
+    const nextInspections = sortInspections(restored.inspections);
+    inspectionRecords.current = nextInspections;
+    marchamoRecords.current = restored.marchamos;
+    setVehicle(restored.vehicle);
+    setInspections(nextInspections);
+    setMarchamos(restored.marchamos);
+    setRepairs(sortRepairs(restored.repairs));
+    serviceHistory.initialize(restored.history);
+    return true; // refreshReminder effect uses restored data.
+  }, [serviceHistory]);
+
   const value = useMemo(
     () => ({
       ready,
+      exportBackup,
+      restoreBackup,
       inspections,
       addInspection,
       editInspectionValidity,
@@ -209,7 +239,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       addRepair,
       deleteRepair,
     }),
-    [ready, vehicle, mileageVehicle, addOdometerReading, history, repairs, inspections, addInspection, editInspectionValidity, marchamos, saveMarchamo, saveVehicleData, addService, updateService, deleteService, addRepair, deleteRepair],
+    [ready, exportBackup, restoreBackup, vehicle, mileageVehicle, addOdometerReading, history, repairs, inspections, addInspection, editInspectionValidity, marchamos, saveMarchamo, saveVehicleData, addService, updateService, deleteService, addRepair, deleteRepair],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

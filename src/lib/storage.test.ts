@@ -206,3 +206,36 @@ describe('storage de inspecciones', () => {
     await expect(loadInspections()).rejects.toThrow();
   });
 });
+
+describe('atomic backup restore', () => {
+  const empty = { vehicle, history, repairs:[], inspections:[], marchamos:[] };
+  beforeEach(() => { store.clear(); jest.clearAllMocks(); });
+  afterEach(() => { store.clear(); });
+  it('does not modify existing categories when the snapshot write fails', async () => {
+    const { loadBackupData, saveBackupData } = await import('./storage');
+    await saveVehicle(vehicle);
+    await saveHistory(history);
+    const prior = new Map(store);
+    jest.mocked(AsyncStorage.setItem).mockRejectedValueOnce(new Error('quota'));
+    await expect(saveBackupData({...empty,vehicle:{...vehicle,currentKm:48000}})).rejects.toThrow('quota');
+    expect(store).toEqual(prior);
+    expect(await loadBackupData()).toEqual(empty);
+  });
+  it('restores all categories together and serializes subsequent unrelated writes', async () => {
+    const { loadBackupData, saveBackupData, saveMarchamos } = await import('./storage');
+    await saveVehicle({...vehicle,currentKm:48000});
+    await saveBackupData(empty);
+    expect(await loadBackupData()).toEqual(empty);
+    await Promise.all([saveVehicle({...vehicle,currentKm:49000}),saveHistory([]),saveMarchamos([{id:'m',coverageYear:2027,date:'2026-12-20',cost:1000}])]);
+    const next = await loadBackupData();
+    expect(next.vehicle?.currentKm).toBe(49000);
+    expect(next.history).toEqual([]); expect(next.marchamos).toHaveLength(1);
+    expect(await loadVehicle()).toEqual(next.vehicle);
+    expect(store.has('@my-car-maintenance/vehicle')).toBe(false);
+  });
+  it('refuses to export corrupted legacy history rather than silently omit it', async () => {
+    const { loadBackupData } = await import('./storage');
+    store.set('@my-car-maintenance/history','{broken');
+    await expect(loadBackupData()).rejects.toThrow();
+  });
+});
