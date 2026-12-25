@@ -24,7 +24,25 @@ export async function mapBackupPhotos(data: BackupData, convert: ConvertPhoto): 
   };
 }
 
-export async function makePortableBackup(data: BackupData, read: ConvertPhoto, now = new Date()): Promise<string> {
+export function withoutBackupPhotos(data: BackupData): BackupData {
+  function strip<T extends { photoUris?: string[] }>(record: T): T {
+    const copy = { ...record };
+    delete copy.photoUris;
+    return copy;
+  }
+  return {
+    ...data,
+    vehicle: data.vehicle ? strip(data.vehicle) : null,
+    history: data.history.map(strip),
+    repairs: data.repairs.map(strip),
+    inspections: data.inspections.map(strip),
+  };
+}
+
+export async function makePortableBackup(data: BackupData, read: ConvertPhoto, now = new Date(), includePhotos = true): Promise<string> {
+  // Do not read photos at all when the user excludes them: this permits a
+  // smaller backup even if a historical image is missing or very large.
+  if (!includePhotos) return serializeCarBackup(withoutBackupPhotos(data), now, false);
   let length = 0;
   const portable = await mapBackupPhotos(data, async (uri, kind) => {
     const photo = await read(uri, kind);

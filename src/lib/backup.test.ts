@@ -84,3 +84,37 @@ describe('portable car maintenance backup', () => {
     expect(backup.data).toEqual(data);
   });
 });
+
+describe('photo-free backups', () => {
+  test('exports all records without reading or changing any original photo, even if missing', async () => {
+    const { withoutBackupPhotos } = await import('./backup-transfer');
+    const original = JSON.stringify(data);
+    const read = jest.fn(async (_uri: string, _kind: PhotoKind) => { throw Error('missing'); });
+    const serialized = await makePortableBackup(data, read, now, false);
+    const backup = parseCarBackup(serialized);
+    expect(read).not.toHaveBeenCalled();
+    expect(backup.photosIncluded).toBe(false);
+    expect(backup.data).toEqual(withoutBackupPhotos(data));
+    expect(JSON.stringify(data)).toBe(original);
+    expect(backup.data.inspections[1].officialDate).toBe('2029-01-31');
+    expect(backup.data.vehicle?.photoUris).toBeUndefined();
+    expect(backup.data.history[0].photoUris).toBeUndefined();
+    expect(backup.data.repairs[0].photoUris).toBeUndefined();
+    expect(backup.data.inspections[1].photoUris).toBeUndefined();
+    const write = jest.fn(async () => image);
+    const persist = jest.fn(async (_d: BackupData) => {});
+    await restorePortableBackup(backup, true, write, async () => {}, persist);
+    expect(write).not.toHaveBeenCalled();
+    expect(persist).toHaveBeenCalledWith(backup.data);
+  });
+
+  test('includes images by default and accepts older v1 backups without the flag', async () => {
+    const read = jest.fn(async (_uri: string, _kind: PhotoKind) => image);
+    const backup = parseCarBackup(await makePortableBackup(data, read, now));
+    expect(backup.photosIncluded).toBe(true);
+    expect(backup.data).toEqual(data);
+    const { photosIncluded: _flag, ...old } = backup;
+    expect(parseCarBackup(JSON.stringify(old)).data).toEqual(data);
+    expect(() => parseCarBackup(JSON.stringify({...backup,photosIncluded:false}))).toThrow();
+  });
+});

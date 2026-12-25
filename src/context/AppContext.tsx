@@ -17,7 +17,7 @@ import type { InspectionRecord, MarchamoRecord, RepairRecord, ServiceRecord, Veh
 
 type AppContextValue = {
   ready: boolean;
-  exportBackup: () => Promise<string>;
+  exportBackup: (includePhotos?: boolean) => Promise<string>;
   restoreBackup: (backup: CarBackup, confirmed: boolean) => Promise<boolean>;
   inspections: InspectionRecord[] | null;
   marchamos: MarchamoRecord[] | null;
@@ -194,10 +194,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const exportBackup = useCallback(async () => {
+  const exportBackup = useCallback(async (includePhotos = true) => {
     await Promise.all([inspectionWrites.current, marchamoWrites.current, serviceHistory.flush()]);
     const data = await loadBackupData();
-    return makePortableBackup(data, readPortablePhoto);
+    return makePortableBackup(data, readPortablePhoto, new Date(), includePhotos);
   }, [serviceHistory]);
 
   const restoreBackup = useCallback(async (backup: CarBackup, confirmed: boolean) => {

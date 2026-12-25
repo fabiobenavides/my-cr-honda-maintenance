@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Platform, ScrollView, StyleSheet, Text } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { usePreventRemove } from '@react-navigation/native';
 import { Card, ErrorText, PrimaryButton, SecondaryButton } from '../components/ui';
 import { useApp } from '../context/AppContext';
@@ -11,6 +11,7 @@ import { vehicleLabel } from '../types';
 
 export default function RespaldoScreen() {
   const { exportBackup, restoreBackup } = useApp();
+  const [includePhotos, setIncludePhotos] = useState(true);
   const [selected, setSelected] = useState<CarBackup>();
   const [working, setWorking] = useState<'export' | 'pick' | 'restore'>();
   const [message, setMessage] = useState('');
@@ -28,7 +29,7 @@ export default function RespaldoScreen() {
   async function exportFile() {
     if (!start('export')) return;
     try {
-      await shareBackup(await exportBackup());
+      await shareBackup(await exportBackup(includePhotos));
       setMessage(Platform.OS === 'web' ? 'Descarga solicitada. Guardá el archivo en un lugar seguro.'
         : 'El menú de compartir se cerró. Verificá que hayas guardado el archivo.');
     } catch (e) { failure(e); }
@@ -47,7 +48,7 @@ export default function RespaldoScreen() {
     if (!selected || !start('restore')) return;
     try {
       const ok = await confirm('Reemplazar los datos actuales',
-        'Se reemplazará el vehículo, kilometraje, revisiones, arreglos, inspecciones, marchamos y sus fotos. Exportá primero un respaldo propio si querés conservarlo. Esta operación no combina historiales.',
+        'Se reemplazará el vehículo, kilometraje, revisiones, arreglos, inspecciones, marchamos y sus fotos. Exportá primero un respaldo propio si querés conservarlo. Esta operación no combina historiales.' + (selected.photosIncluded === false ? ' Este archivo no incluye fotos; los registros restaurados quedarán sin imágenes.' : ''),
         { confirmText: 'Reemplazar', cancelText: 'Cancelar', destructive: true });
       if (!ok) return;
       if (await restoreBackup(selected, ok)) {
@@ -63,6 +64,13 @@ export default function RespaldoScreen() {
         <Text style={styles.title}>Llevá tus datos a otro dispositivo</Text>
         <Text style={styles.text}>El respaldo JSON incluye el vehículo, su kilometraje, revisiones, arreglos, inspecciones, marchamos y fotos.</Text>
         <Text style={styles.hint}>El archivo contiene información personal y no está cifrado. Guardalo en un lugar seguro y compartilo solo con quien querás. No se envía automáticamente a ningún servidor.</Text>
+        <View style={styles.option}>
+          <View style={styles.optionText}>
+            <Text style={styles.text}>Incluir fotos</Text>
+            <Text style={styles.hint}>Desactivá esta opción para crear un archivo más liviano, sin borrar las fotos de la app.</Text>
+          </View>
+          <Switch accessibilityLabel="Incluir fotos" value={includePhotos} onValueChange={setIncludePhotos} disabled={Boolean(working)} />
+        </View>
         <PrimaryButton label="Exportar respaldo" onPress={() => void exportFile()} loading={working === 'export'} disabled={Boolean(working)} />
       </Card>
       <Card style={styles.stack}>
@@ -74,6 +82,7 @@ export default function RespaldoScreen() {
           <Text style={styles.hint}>
             {selected.data.history.length} revisiones · {selected.data.repairs.length} arreglos · {selected.data.inspections.length} inspecciones · {selected.data.marchamos.length} marchamos
           </Text>
+          {selected.photosIncluded === false ? <Text style={styles.hint}>Este respaldo no incluye fotos. Si lo restaurás, los registros quedarán sin imágenes.</Text> : null}
           <PrimaryButton label="Restaurar respaldo" onPress={() => void apply()} loading={working === 'restore'} disabled={Boolean(working)} />
           {!working ? <SecondaryButton label="Cancelar importación" onPress={() => setSelected(undefined)} /> : null}
         </> : null}
@@ -87,6 +96,8 @@ export default function RespaldoScreen() {
 const styles = StyleSheet.create({
   content: { padding: spacing.md, gap: spacing.md, paddingBottom: spacing.xl },
   stack: { gap: spacing.sm },
+  option: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  optionText: { flex: 1 },
   title: { fontSize: 18, fontWeight: '800', color: colors.ink },
   text: { fontSize: 15, color: colors.ink },
   hint: { fontSize: 14, color: colors.muted },

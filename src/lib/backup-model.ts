@@ -14,6 +14,8 @@ export type CarBackup = {
   app: 'my-car-maintenance';
   version: 1;
   exportedAt: string;
+  /** Absent in older v1 files, true by default for new exports. */
+  photosIncluded?: boolean;
   data: BackupData;
 };
 
@@ -111,7 +113,8 @@ function verifyRecords(value: unknown, required: string[], optional: string[], v
 
 /** Validate the entire portable backup before writing anything; reject external URIs and unknown fields. */
 export function validateCarBackup(input: unknown): CarBackup {
-  const b = object(input, ['app','version','exportedAt','data']);
+  const b = object(input, ['app','version','exportedAt','data'], ['photosIncluded']);
+  opt(b, 'photosIncluded', bool);
   if (b.app !== 'my-car-maintenance' || b.version !== 1) invalid();
   timestamp(b.exportedAt);
   const d = object(b.data, ['vehicle','history','repairs','inspections','marchamos']);
@@ -139,6 +142,10 @@ export function validateCarBackup(input: unknown): CarBackup {
   }
   verifyRecords(d.marchamos, ['coverageYear'], ['km','plate'], (r) => { year(r.coverageYear); opt(r, 'plate', text); });
   if (!d.vehicle && [d.history, d.repairs, d.inspections, d.marchamos].some((v) => array(v).length > 0)) invalid();
+  if (b.photosIncluded === false) {
+    const photoRecords = [d.vehicle, ...array(d.history), ...array(d.repairs), ...array(d.inspections)];
+    if (photoRecords.some((v) => v !== null && (v as Obj).photoUris !== undefined && array((v as Obj).photoUris).length > 0)) invalid();
+  }
   return input as CarBackup;
 }
 
@@ -158,8 +165,8 @@ export function parseCarBackup(serialized: string): CarBackup {
   try { value = JSON.parse(serialized); } catch { return invalid(); }
   return validateCarBackup(value);
 }
-export function serializeCarBackup(data: BackupData, now = new Date()): string {
-  const backup = validateCarBackup({ app: 'my-car-maintenance', version: 1, exportedAt: now.toISOString(), data });
+export function serializeCarBackup(data: BackupData, now = new Date(), photosIncluded = true): string {
+  const backup = validateCarBackup({ app: 'my-car-maintenance', version: 1, exportedAt: now.toISOString(), photosIncluded, data });
   const result = JSON.stringify(backup);
   assertBackupSize(result);
   return result;
