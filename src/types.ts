@@ -50,6 +50,8 @@ export interface ServiceRecord {
   cost: number;
   serviceCode: string;
   includesRadiator?: boolean;
+  /** Intervalo elegido al registrar este servicio, desde su km real. Legado: ausente. */
+  nextIntervalKm?: number;
   /** Ids de tareas hechas. Ausente = todas hechas (registros antiguos). */
   completedTaskIds?: string[];
   /** URIs locales de fotos opcionales del servicio (factura, escaneo, etc.). */

@@ -1,6 +1,7 @@
 import type { InspectionRecord, MarchamoRecord, RepairRecord, ServiceRecord, Vehicle } from '../types';
 import { HONDA_MODELS, INSPECTION_SEVERITIES } from '../types';
 import { parseIsoDate } from './format';
+import { validServiceInterval } from './schedule';
 
 export type BackupData = {
   vehicle: Vehicle | null;
@@ -119,8 +120,8 @@ export function validateCarBackup(input: unknown): CarBackup {
   timestamp(b.exportedAt);
   const d = object(b.data, ['vehicle','history','repairs','inspections','marchamos']);
   verifyVehicle(d.vehicle);
-  verifyRecords(d.history, ['km','workshop','serviceCode'], ['includesRadiator','completedTaskIds','photoUris'], (r) => {
-    text(r.workshop); id(r.serviceCode); opt(r, 'includesRadiator', bool); opt(r, 'completedTaskIds', strings);
+  verifyRecords(d.history, ['km','workshop','serviceCode'], ['includesRadiator','completedTaskIds','photoUris','nextIntervalKm'], (r) => {
+    text(r.workshop); id(r.serviceCode); opt(r, 'includesRadiator', bool); opt(r, 'completedTaskIds', strings); opt(r, 'nextIntervalKm', (value) => { if (!validServiceInterval(value)) invalid(); });
   });
   verifyRecords(d.repairs, ['description'], ['workshop','km','photoUris'], (r) => { if (!text(r.description).trim()) invalid(); opt(r, 'workshop', text); });
   const inspections = verifyRecords(d.inspections, ['type','result','defects'], ['km','initialId','photoUris','officialDate','plate'], (r) => {

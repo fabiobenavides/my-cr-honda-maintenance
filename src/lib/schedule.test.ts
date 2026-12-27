@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 import { FACO_HONDA_PLAN, tasksForService } from '../data/faco-honda';
-import type { ServiceRecord } from '../types';
+import type { ServiceRecord, Vehicle } from '../types';
 import {
   INTERVAL_A_KM,
   INTERVAL_B_KM,
@@ -11,6 +11,10 @@ import {
   pendingTasksFromHistory,
   serviceAtKm,
   upcomingServices,
+  nextPlannedVisit,
+  validServiceInterval,
+  selectedServiceInterval,
+  vehicleSchedule,
 } from './schedule';
 
 describe('serviceAtKm', () => {
@@ -177,5 +181,38 @@ describe('pendingTasksFromHistory', () => {
   it('no deja pendientes si completedTaskIds cubre todas las tareas', () => {
     const history = [record({ id: '1', km: 10_000, completedTaskIds: allAIds })];
     expect(pendingTasksFromHistory(history)).toEqual([]);
+  });
+});
+
+describe('intervalo elegido al registrar', () => {
+  const vehicle: Vehicle = { brand: 'Honda', dealerId: 'faco', model: 'CR-V', year: 2021, currentKm: 46_000, avgKmPerMonth: 1000, updatedAt: '2026-12-01T18:00:00Z' };
+  const record = (km: number, nextIntervalKm?: number): ServiceRecord => ({ id: String(km), km, date: '2026-12-01', workshop: 'FACO', cost: 0, serviceCode: 'A', nextIntervalKm });
+  it('acepta 5000, 10000 y cualquier entero válido; rechaza vacíos, fracciones y extremos', () => {
+    for (const km of [1, 5000, 10000, 7500, 100000]) expect(validServiceInterval(km)).toBe(true);
+    for (const km of [0, -1, 1.5, 100001, NaN, Infinity, '5000', undefined]) expect(validServiceInterval(km)).toBe(false);
+  });
+  it('calcula desde el km real, aun fuera de múltiplos de FACO', () => {
+    expect(nextPlannedVisit(46_000,5000)).toEqual({km:51_000,code:'A',includesRadiator:false});
+    expect(nextPlannedVisit(46_000,10000)).toEqual({km:56_000,code:'A',includesRadiator:false});
+    expect(nextPlannedVisit(46_000,7500)).toEqual({km:53_500,code:'A',includesRadiator:false});
+  });
+  it('no omite B, radiador ni extras del manual que llegan antes', () => {
+    expect(nextPlannedVisit(55_000,10000)).toEqual({km:60_000,code:'B',includesRadiator:false});
+    expect(nextPlannedVisit(76_000,10000)).toEqual({km:80_000,code:'B',includesRadiator:true});
+    expect(nextPlannedVisit(105_000,10000,FACO_HONDA_PLAN,vehicle)).toEqual({km:110_000,code:'A',includesRadiator:false});
+    expect(nextPlannedVisit(105_000,10000,FACO_HONDA_PLAN,{...vehicle,model:'Civic'}).km).toBe(115_000);
+    expect(tasksForService(FACO_HONDA_PLAN,'B',80_300,vehicle,true).some(t=>t.id==='b-liquido-radiador')).toBe(true);
+  });
+  it('mantiene una revisión vencida y no salta al siguiente intervalo por actualizar odómetro', () => {
+    const schedule=vehicleSchedule({...vehicle,currentKm:54_000},[record(46_000,5000)]);
+    expect(schedule.upcoming[0]).toMatchObject({km:51_000,code:'A',isNext:true});
+    expect(schedule.upcoming[0].estimatedDate).not.toBeNull();
+    expect(schedule.upcoming.slice(0,4).map(r=>r.km)).toEqual([51_000,56_000,60_000,65_000]);
+  });
+  it('usa solo el intervalo del último registro; legado y corrección anterior no alteran el plan', () => {
+    expect(selectedServiceInterval([record(45_000,10000),record(46_000,7500)])).toBe(7500);
+    expect(vehicleSchedule(vehicle,[record(45_000,10000),record(46_000)]).upcoming[0].km).toBe(50_000);
+    expect(vehicleSchedule(vehicle,[record(46_000,7500),record(40_000,10000)]).upcoming[0].km).toBe(53_500);
+    expect(vehicleSchedule(vehicle,[record(46_000,5000)]).reminders).toHaveLength(2);
   });
 });

@@ -312,12 +312,13 @@ export function tasksForService(
   code: string,
   serviceKm: number,
   vehicle?: VehicleModelInfo | null,
+  includesRadiator?: boolean,
 ): MaintenanceTask[] {
   const service = getServiceType(plan, code);
   if (!service) return [];
   return service.tasks.filter(
     (task) =>
-      (!task.onlyEveryKm || serviceKm % task.onlyEveryKm === 0) && appliesToVehicle(task, vehicle),
+      (!task.onlyEveryKm || serviceKm % task.onlyEveryKm === 0 || (task.id === 'b-liquido-radiador' && includesRadiator === true)) && appliesToVehicle(task, vehicle),
   );
 }
 

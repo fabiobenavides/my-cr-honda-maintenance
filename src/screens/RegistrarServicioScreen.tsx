@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Image,
   KeyboardAvoidingView,
@@ -18,13 +18,13 @@ import { ErrorText, FieldLabel, PrimaryButton, SecondaryButton } from '../compon
 import { useApp } from '../context/AppContext';
 import { FACO_HONDA_PLAN, getPlan, groupTasksByArea, tasksForService } from '../data/faco-honda';
 import { confirm } from '../lib/confirm';
-import { isoToDisplay, parseFlexibleDate, toIsoDate } from '../lib/format';
+import { formatKm, isoToDisplay, parseFlexibleDate, toIsoDate } from '../lib/format';
 import {
   MAX_SERVICE_PHOTOS,
   deleteServicePhoto,
   persistServicePhoto,
 } from '../lib/photos';
-import { serviceAtKm } from '../lib/schedule';
+import { INTERVAL_A_KM, nextPlannedVisit, serviceAtKm, validServiceInterval } from '../lib/schedule';
 import { saveServiceWithDraftPhotos, type ServicePhotoDraft } from '../lib/service-photo-draft';
 import type { RootStackParamList } from '../navigation/types';
 import { colors, radius, spacing } from '../theme';
@@ -57,6 +57,14 @@ function ServiceForm({ navigation, route, existing }: Props & { existing?: Servi
 
   const [date, setDate] = useState(isoToDisplay(existing?.date ?? toIsoDate(new Date())));
   const [km, setKm] = useState(String(existing?.km ?? prefillKm ?? vehicle?.currentKm ?? ''));
+  const initialInterval = existing?.nextIntervalKm ?? INTERVAL_A_KM;
+  const [intervalChoice, setIntervalChoice] = useState<'5000' | '10000' | 'custom'>(
+    initialInterval === 5000 ? '5000' : initialInterval === 10000 ? '10000' : 'custom',
+  );
+  const [customInterval, setCustomInterval] = useState(String(initialInterval));
+  const [intervalEdited, setIntervalEdited] = useState(false);
+  const intervalKm = intervalChoice === 'custom' && !/^\d+$/.test(customInterval.trim())
+    ? NaN : Number(intervalChoice === 'custom' ? customInterval.trim() : intervalChoice);
   const [workshop, setWorkshop] = useState(existing?.workshop ?? 'FACO');
   const [cost, setCost] = useState(existing ? String(existing.cost) : '');
   const [photos, setPhotos] = useState<ServicePhotoDraft[]>(() =>
@@ -72,7 +80,7 @@ function ServiceForm({ navigation, route, existing }: Props & { existing?: Servi
   // Older records with no checklist represent all tasks for the original review.
   const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string> | null>(() =>
     existing
-      ? new Set(existing.completedTaskIds ?? tasksForService(plan, existing.serviceCode, existing.km, vehicle).map((task) => task.id))
+      ? new Set(existing.completedTaskIds ?? tasksForService(plan, existing.serviceCode, existing.km, vehicle, existing.includesRadiator).map((task) => task.id))
       : null,
   );
   const locked = saving || picking || saved;
@@ -84,24 +92,16 @@ function ServiceForm({ navigation, route, existing }: Props & { existing?: Servi
 
   const parsedKmForTasks = Number(String(km).replace(/,/g, ''));
   const serviceKm = Number.isFinite(parsedKmForTasks) && parsedKmForTasks > 0 ? Math.round(parsedKmForTasks) : 0;
+  const preview = km.trim() !== '' && Number.isFinite(parsedKmForTasks) && parsedKmForTasks >= 0 && validServiceInterval(intervalKm)
+    ? nextPlannedVisit(serviceKm, intervalKm, plan, vehicle)
+    : null;
   const inferred = serviceKm > 0 ? serviceAtKm(serviceKm, plan) : null;
-  const serviceCode = existing?.serviceCode ?? prefillCode ?? inferred?.code ?? 'A';
-  const includesRadiator = prefillRadiator ?? inferred?.includesRadiator ?? false;
-  const tasks = useMemo(
-    () => (serviceKm > 0 ? tasksForService(plan, serviceCode, serviceKm, vehicle) : []),
-    [plan, serviceCode, serviceKm, vehicle],
-  );
-  const allTaskIds = useMemo(() => tasks.map((task) => task.id), [tasks]);
-  const effectiveSelected = useMemo(() => {
-    if (selectedTaskIds == null) return new Set(allTaskIds);
-    const next = new Set<string>();
-    for (const id of allTaskIds) {
-      if (selectedTaskIds.has(id)) next.add(id);
-    }
-    return next;
-  }, [selectedTaskIds, allTaskIds]);
-
-  const grouped = useMemo(() => groupTasksByArea(tasks), [tasks]);
+  const serviceCode = existing?.serviceCode ?? (prefillCode === 'B' || inferred?.code === 'B' ? 'B' : prefillCode ?? inferred?.code ?? 'A');
+  const includesRadiator = existing?.includesRadiator ?? Boolean(prefillRadiator || inferred?.includesRadiator);
+  const tasks = serviceKm > 0 ? tasksForService(plan, serviceCode, serviceKm, vehicle, includesRadiator) : [];
+  const allTaskIds = tasks.map(task => task.id);
+  const effectiveSelected = new Set(allTaskIds.filter(id => selectedTaskIds == null || selectedTaskIds.has(id)));
+  const grouped = groupTasksByArea(tasks);
   const remainingPhotos = Math.max(0, MAX_SERVICE_PHOTOS - photos.length);
 
   function toggleTask(taskId: string) {
@@ -190,6 +190,7 @@ function ServiceForm({ navigation, route, existing }: Props & { existing?: Servi
     if (km.trim() === '' || !Number.isFinite(parsedKm) || parsedKm < 0) {
       nextErrors.km = 'Ingresá el kilometraje del servicio.';
     }
+    if (!validServiceInterval(intervalKm)) nextErrors.interval = 'Ingresá un intervalo entero de 1 a 100.000 km.';
     if (!workshop.trim() && (!existing || workshop !== existing.workshop)) {
       nextErrors.workshop = 'Indicá el taller.';
     }
@@ -222,6 +223,8 @@ function ServiceForm({ navigation, route, existing }: Props & { existing?: Servi
           serviceCode,
           includesRadiator: existing ? existing.includesRadiator : includesRadiator,
           completedTaskIds,
+          // Editing unrelated fields of a legacy record keeps its original schedule.
+          nextIntervalKm: !editing || intervalEdited ? intervalKm : existing?.nextIntervalKm,
           photoUris,
         };
         if (existing) {
@@ -289,6 +292,43 @@ function ServiceForm({ navigation, route, existing }: Props & { existing?: Servi
           keyboardType="number-pad"
         />
         <ErrorText message={errors.km} />
+
+        <FieldLabel>Intervalo para la siguiente revisión</FieldLabel>
+        <View style={styles.photoActions}>
+          {([{ value: '5000', label: '5.000 km' }, { value: '10000', label: '10.000 km' }, { value: 'custom', label: 'Otro' }] as const).map(option => (
+            <Pressable
+              key={option.value}
+              disabled={locked}
+              accessibilityRole="radio"
+              aria-checked={intervalChoice === option.value}
+              accessibilityState={{ checked: intervalChoice === option.value, disabled: locked }}
+              onPress={() => { setIntervalChoice(option.value); setIntervalEdited(true); }}
+              style={[styles.intervalBtn, intervalChoice === option.value && styles.intervalSelected]}
+            >
+              <Text style={[styles.intervalLabel, intervalChoice === option.value && styles.intervalSelectedLabel]}>{option.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+        {intervalChoice === 'custom' ? (
+          <TextInput
+            value={customInterval}
+            editable={!locked}
+            onChangeText={value => { setCustomInterval(value); setIntervalEdited(true); }}
+            placeholder="Kilómetros (ej. 7500)"
+            accessibilityLabel="Intervalo personalizado en kilómetros"
+            placeholderTextColor={colors.muted}
+            style={styles.input}
+            keyboardType="number-pad"
+          />
+        ) : null}
+        {preview && (!editing || intervalEdited || existing?.nextIntervalKm != null) ? (
+          <Text style={styles.hint}>
+            Próxima revisión {preview.code}: {formatKm(preview.km)}{preview.includesRadiator ? ' · incluye radiador' : ''}.
+            {preview.km < serviceKm + intervalKm ? ` El intervalo elegido llega a ${formatKm(serviceKm + intervalKm)}, pero antes corresponde un hito del plan o manual.` : ''}
+          </Text>
+        ) : null}
+        <Text style={styles.hint}>El intervalo se cuenta desde el kilometraje de esta revisión. Se respetan los hitos especiales y los avisos por tiempo.{editing ? ' Solo la última revisión por kilometraje determina el plan.' : ''}</Text>
+        <ErrorText message={errors.interval} />
 
         <FieldLabel>Taller</FieldLabel>
         <TextInput
@@ -481,6 +521,10 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: spacing.md,
   },
+  intervalBtn: { flex: 1, minHeight: 44, borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4, backgroundColor: colors.card },
+  intervalSelected: { borderColor: colors.primary, backgroundColor: colors.highlight },
+  intervalLabel: { color: colors.ink, fontWeight: '600', textAlign: 'center' },
+  intervalSelectedLabel: { color: colors.primary, fontWeight: '800' },
   photoBtnPressed: { opacity: 0.85 },
   photoBtnLabel: { color: colors.primary, fontWeight: '700', fontSize: 15 },
   checklist: { marginTop: spacing.lg },
