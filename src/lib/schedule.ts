@@ -5,7 +5,7 @@ import {
   type MaintenanceTask,
   type VehicleModelInfo,
 } from '../data/faco-honda';
-import { TIME_RULES, type TimeRule } from '../data/honda-manual';
+import { HONDA_EXTRA_ITEMS, manualAppliesTo, TIME_RULES, type TimeRule } from '../data/honda-manual';
 import type { ServiceRecord, Vehicle } from '../types';
 import { parseIsoDate } from './format';
 import { AVERAGE_MONTH_DAYS, mileageProjection } from './odometer';
@@ -13,6 +13,40 @@ import { AVERAGE_MONTH_DAYS, mileageProjection } from './odometer';
 export const INTERVAL_A_KM = 5_000;
 export const INTERVAL_B_KM = 20_000;
 export const INTERVAL_RADIATOR_KM = 80_000;
+export const MAX_CUSTOM_INTERVAL_KM = 100_000;
+export function validServiceInterval(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= MAX_CUSTOM_INTERVAL_KM;
+}
+
+/** Highest recorded odometer, with date breaking ties; older corrections cannot replace a newer interval. */
+export function latestServiceRecord(history: ServiceRecord[]): ServiceRecord | undefined {
+  return history.reduce<ServiceRecord | undefined>((latest, record) =>
+    !latest || record.km > latest.km || (record.km === latest.km && record.date > latest.date) ? record : latest, undefined);
+}
+
+export function selectedServiceInterval(history: ServiceRecord[]): number | undefined {
+  const value = latestServiceRecord(history)?.nextIntervalKm;
+  return validServiceInterval(value) ? value : undefined;
+}
+
+/** Visits are relative to the actual recorded km. Never skip dealer B/radiator milestones
+ * or applicable manual extra milestones even if the selected interval is longer.
+ */
+export function nextPlannedVisit(
+  previousKm: number, intervalKm: number, plan: MaintenancePlan = FACO_HONDA_PLAN,
+  vehicle?: VehicleModelInfo | null,
+): ServiceAtKm & { km: number } {
+  const typeB = plan.serviceTypes.find((service) => service.code === 'B');
+  const everyB = typeB?.intervalKm ?? INTERVAL_B_KM;
+  const everyRadiator = plan.rules.radiatorFluidEveryKm;
+  const milestones = [everyB, everyRadiator, ...(manualAppliesTo(vehicle) ? HONDA_EXTRA_ITEMS.map(item => item.everyKm) : [])]
+    .filter(every => Number.isSafeInteger(every) && every > 0);
+  const target = previousKm + intervalKm;
+  const km = Math.min(target, ...milestones.map(every => (Math.floor(previousKm / every) + 1) * every));
+  const radiator = everyRadiator > 0 && km % everyRadiator === 0;
+  const code = radiator || km % everyB === 0 ? 'B' : 'A';
+  return { km, code, includesRadiator: radiator };
+}
 
 export type ServiceAtKm = {
   code: string;
@@ -183,7 +217,7 @@ export function pendingTasksForRecord(
   if (record.completedTaskIds == null) {
     return [];
   }
-  const expected = tasksForService(plan, record.serviceCode, record.km, vehicle);
+  const expected = tasksForService(plan, record.serviceCode, record.km, vehicle, record.includesRadiator);
   const done = new Set(record.completedTaskIds);
   return expected.filter((task) => !done.has(task.id));
 }
@@ -247,7 +281,7 @@ export function recordIncludesTask(
   plan: MaintenancePlan = FACO_HONDA_PLAN,
   vehicle?: VehicleModelInfo | null,
 ): boolean {
-  const expected = tasksForService(plan, record.serviceCode, record.km, vehicle).map((t) => t.id);
+  const expected = tasksForService(plan, record.serviceCode, record.km, vehicle, record.includesRadiator).map((t) => t.id);
   const relevant = taskIds.filter((id) => expected.includes(id));
   if (relevant.length === 0) return false;
   if (record.completedTaskIds == null) return true;
@@ -309,7 +343,7 @@ function upcomingIncludesRule(
   plan: MaintenancePlan,
   vehicle?: VehicleModelInfo | null,
 ): boolean {
-  const ids = tasksForService(plan, service.code, service.km, vehicle).map((task) => task.id);
+  const ids = tasksForService(plan, service.code, service.km, vehicle, service.includesRadiator).map((task) => task.id);
   return rule.taskIds.some((id) => ids.includes(id));
 }
 
@@ -395,11 +429,32 @@ export function effectiveDueDate(service: UpcomingService): Date | null {
 
 /** Fuente común para el Plan y las notificaciones locales. */
 export function vehicleSchedule(vehicle: Vehicle, history: ServiceRecord[], plan: MaintenancePlan = FACO_HONDA_PLAN) {
-  const byKm = upcomingServices(vehicle.currentKm, {
-    ...mileageProjection(vehicle),
-    completedKms: history.map((record) => record.km),
-    plan,
-  });
+  const projection = mileageProjection(vehicle);
+  const interval = selectedServiceInterval(history);
+  const latest = latestServiceRecord(history);
+  let byKm: UpcomingService[];
+  if (latest && interval != null) {
+    byKm = [];
+    let previousKm = latest.km;
+    for (let i = 0; i < 12; i++) {
+      const service = nextPlannedVisit(previousKm, interval, plan, vehicle);
+      byKm.push({
+        ...service,
+        estimatedDate: service.km <= vehicle.currentKm
+          ? projection.from ?? new Date()
+          : estimateDate(vehicle.currentKm, service.km, projection.kmPerMonth, projection.from),
+        isNext: i === 0,
+      });
+      previousKm = service.km;
+    }
+  } else {
+    // Preserve the dealer's absolute milestones for old records with no selected interval.
+    byKm = upcomingServices(vehicle.currentKm, {
+      ...projection,
+      completedKms: history.map((record) => record.km),
+      plan,
+    });
+  }
   const reminders = timeReminders(vehicle, history, { upcoming: byKm, plan });
   return { reminders, upcoming: applyTimeLimits(byKm, reminders, plan, vehicle) };
 }

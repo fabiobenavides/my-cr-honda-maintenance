@@ -118,3 +118,12 @@ describe('photo-free backups', () => {
     expect(() => parseCarBackup(JSON.stringify({...backup,photosIncluded:false}))).toThrow();
   });
 });
+
+test('roundtrip de intervalos de próxima revisión y compatibilidad con respaldo legado', () => {
+  const updated: BackupData = {...data, history: [{...data.history[0], nextIntervalKm: 7500}]};
+  expect(parseCarBackup(serializeCarBackup(updated)).data).toEqual(updated);
+  expect(parseCarBackup(serializeCarBackup(data)).data.history[0].nextIntervalKm).toBeUndefined();
+  for (const nextIntervalKm of [0, -1, 1.5, 100001]) {
+    expect(() => serializeCarBackup({...data,history:[{...data.history[0],nextIntervalKm}]})).toThrow();
+  }
+});

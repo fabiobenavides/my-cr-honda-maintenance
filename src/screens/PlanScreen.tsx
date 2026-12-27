@@ -16,6 +16,7 @@ import { costaRicaDay, formatDate, formatIsoDate, formatKm } from '../lib/format
 import {
   effectiveDueDate,
   pendingTasksFromHistory,
+  selectedServiceInterval,
   vehicleSchedule,
   type TimeReminder,
 } from '../lib/schedule';
@@ -37,6 +38,7 @@ export default function PlanScreen({ navigation }: Props) {
   const plan = getPlan(vehicle.brand, vehicle.dealerId);
   const { upcoming, reminders } = vehicleSchedule(vehicle, history, plan);
   const next = upcoming[0];
+  const interval = selectedServiceInterval(history);
   const inspection = inspectionStatus(vehicle, inspections ?? [], inspectionNow);
   const marchamoYear = marchamoCoverageYear(costaRicaDay(inspectionNow));
   const marchamo = marchamoRecordForYear(marchamos ?? [], marchamoYear, vehicle.plate);
@@ -162,8 +164,10 @@ export default function PlanScreen({ navigation }: Props) {
 
         <Text style={styles.sectionTitle}>Próximas revisiones</Text>
         <Text style={styles.sectionHint}>
-          Revisión A cada 5.000 km. La B, cada 20.000 km, reemplaza a la A. A los 80.000 km la B incluye
-          cambio de líquido de radiador. Si por tiempo toca antes, se muestra esa fecha.
+          {interval != null
+            ? `Intervalo elegido: ${formatKm(interval)} desde la última revisión. Los hitos B, radiador y extras aplicables del manual pueden adelantar una revisión.`
+            : 'Revisión A cada 5.000 km. La B, cada 20.000 km, reemplaza a la A.'}
+          {' '}Cada 80.000 km la B incluye cambio de líquido de radiador. Si por tiempo toca antes, se muestra esa fecha.
         </Text>
 
         {upcoming.length === 0 ? (
