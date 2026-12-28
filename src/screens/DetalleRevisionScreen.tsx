@@ -29,7 +29,7 @@ export default function DetalleRevisionScreen({ navigation, route }: Props) {
   const { km, code, includesRadiator, estimatedDate } = route.params;
   const plan = (vehicle && getPlan(vehicle.brand, vehicle.dealerId)) || FACO_HONDA_PLAN;
   const service = getServiceType(plan, code);
-  const tasks = tasksForService(plan, code, km, vehicle);
+  const tasks = tasksForService(plan, code, km, vehicle, includesRadiator);
   const includedParts = includedPartsForService(plan, code, vehicle);
   const extras = hondaExtrasAtKm(km, vehicle);
   const showManual = manualAppliesTo(vehicle);

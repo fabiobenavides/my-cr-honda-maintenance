@@ -135,6 +135,7 @@ export default function HistorialScreen({ navigation }: Props) {
                     <Text style={styles.service}>{label}</Text>
                     <Text style={styles.detail}>{formatIsoDate(record.date)}</Text>
                     <Text style={styles.detail}>{record.workshop || 'Taller no indicado'}</Text>
+                    {record.nextIntervalKm != null ? <Text style={styles.detail}>Intervalo elegido: {formatKm(record.nextIntervalKm)}</Text> : null}
                     <Text style={styles.cost}>{formatColon(record.cost)}</Text>
                     {record.includesRadiator || pendingCount > 0 ? (
                       <View style={styles.badgeWrap}>
