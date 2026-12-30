@@ -71,6 +71,8 @@ Escaneá el código QR con Expo Go (Android) o con la cámara (iPhone). También
 
 El perfil `preview` de EAS produce un APK que podés instalar en el teléfono.
 
+Para conservar los datos al actualizar, reutilizá la firma existente y el código de versión administrado por EAS. Seguí la [guía de actualizaciones APK sin reinstalar](docs/android-updates.md) antes del primer build con esta configuración.
+
 ```bash
 npm i -g eas-cli
 eas login
